@@ -682,5 +682,12 @@
             "blocked": "Your browser blocks notifications from this site. Allow them in the site settings (the icon at the left of the address bar), then turn this on.",
             "summary": "You have {count} new notifications."
         }
+    },
+    "MovedSite": {
+        "title": "GlossaryAI has moved",
+        "description": "You are using an old address where some features no longer work. Please bookmark the new one. You may need to sign in again.",
+        "newAddress": "New address",
+        "goNow": "Go to the new site",
+        "countdown": "Redirecting in {seconds, plural, one {# second} other {# seconds}}."
     }
 }

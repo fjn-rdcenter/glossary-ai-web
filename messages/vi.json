@@ -682,5 +682,12 @@
             "blocked": "Trình duyệt đang chặn thông báo của trang web này. Hãy cho phép trong phần cài đặt trang web (biểu tượng bên trái thanh địa chỉ), rồi bật tùy chọn này.",
             "summary": "Bạn có {count} thông báo mới."
         }
+    },
+    "MovedSite": {
+        "title": "GlossaryAI đã chuyển sang địa chỉ mới",
+        "description": "Địa chỉ bạn đang dùng đã cũ và một số tính năng không còn hoạt động. Hãy lưu dấu trang địa chỉ mới. Bạn có thể cần đăng nhập lại.",
+        "newAddress": "Địa chỉ mới",
+        "goNow": "Đến trang mới",
+        "countdown": "Tự động chuyển trang sau {seconds} giây."
     }
 }
