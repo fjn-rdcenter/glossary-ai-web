@@ -21,6 +21,7 @@ import {
   type TooltipRenderProps,
 } from "react-joyride";
 import {AuthService} from "@/api";
+import {useLatest} from "@/hooks/use-latest";
 import {getGlossaryTourStageStorageKey} from "@/lib/storage-keys";
 import {
   GUIDED_TOUR_FADE_IN_TRANSITION,
@@ -485,10 +486,15 @@ function GlossaryTourTooltip({
 export function GlossaryGuidedTour({
   locale,
   phase,
+  onActiveChange,
 }: {
   locale: GlossaryLocale;
   phase: GlossaryTourPhase;
+  /** True from the moment the tour is about to start until the user finishes or skips it. */
+  onActiveChange?: (active: boolean) => void;
 }) {
+  // A ref, so that a new callback on each render does not restart the tour.
+  const onActiveChangeRef = useLatest(onActiveChange);
   const copy = glossaryTourCopy[locale];
   const bulbGradientId = useId().replaceAll(":", "");
   const [isClientReady, setIsClientReady] = useState(false);
@@ -506,11 +512,12 @@ export function GlossaryGuidedTour({
 
     setRun(false);
     setStepIndex(0);
+    onActiveChangeRef.current?.(true);
     startTimerRef.current = setTimeout(() => {
       scrollGlossaryTourTargetIntoView(phase, 0);
       startTimerRef.current = setTimeout(() => setRun(true), GUIDED_TOUR_START_DELAY_MS);
     }, delay);
-  }, [phase]);
+  }, [onActiveChangeRef, phase]);
 
   const steps = useMemo<Step[]>(() => phaseTargets[phase].map((target, index) => {
     const stepCopy = index === 0 ? glossaryTourOverviewCopy[locale][phase] : copy.phases[phase][index - 1];
@@ -614,6 +621,7 @@ export function GlossaryGuidedTour({
       setRun(false);
       setStepIndex(0);
       setTourSession((currentSession) => currentSession + 1);
+      onActiveChangeRef.current?.(false);
       void completeCurrentPhase();
       return;
     }
@@ -621,7 +629,7 @@ export function GlossaryGuidedTour({
     if (type === EVENTS.STEP_AFTER || type === EVENTS.TARGET_NOT_FOUND) {
       setStepIndex(index + (action === ACTIONS.PREV ? -1 : 1));
     }
-  }, [completeCurrentPhase]);
+  }, [completeCurrentPhase, onActiveChangeRef]);
 
   const restartTour = () => {
     setTourSession((currentSession) => currentSession + 1);

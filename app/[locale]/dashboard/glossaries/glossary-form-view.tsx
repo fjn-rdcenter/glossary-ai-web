@@ -27,11 +27,6 @@ import {
   resolveGlossaryLocale,
 } from "./glossary-copy";
 import {GlossaryGuidedTour} from "./glossary-guided-tour";
-import {
-  getOrCreateSessionGlossaryTemplate,
-  isSessionGlossaryTemplate,
-  updateSessionGlossaryTemplate,
-} from "./glossary-session-template";
 import {GlossaryLanguage, GlossaryPageFrame} from "./glossary-shared";
 import {ErrorDetails} from "@/components/error-details";
 import {useDescribeError} from "@/hooks/use-describe-error";
@@ -286,14 +281,7 @@ export function GlossaryFormView({
       setErrorMessage(null);
 
       try {
-        const sessionGlossary = isSessionGlossaryTemplate(glossaryId)
-          ? getOrCreateSessionGlossaryTemplate(locale)
-          : null;
-        if (isSessionGlossaryTemplate(glossaryId) && !sessionGlossary) {
-          throw new Error("Session glossary template is unavailable");
-        }
-
-        const firstPage = sessionGlossary ?? await GlossaryService.getGlossaryById(glossaryId, {
+        const firstPage = await GlossaryService.getGlossaryById(glossaryId, {
           page: 1,
           size: 100,
           sort: "source:asc",
@@ -350,7 +338,7 @@ export function GlossaryFormView({
     return () => {
       isMounted = false;
     };
-  }, [copy.form.loadError, glossaryId, locale, mode]);
+  }, [copy.form.loadError, glossaryId, mode]);
 
   const visibleTerms = useMemo(() => {
     const query = manualSearch.trim().toLocaleLowerCase();
@@ -636,15 +624,6 @@ export function GlossaryFormView({
             normalizedTerms.map(({source, target}) => ({source, target})),
           );
         }
-      } else if (glossaryId && isSessionGlossaryTemplate(glossaryId)) {
-        savedGlossary = updateSessionGlossaryTemplate({
-          name: normalizedName,
-          description: description.trim() || undefined,
-          sourceLanguage,
-          targetLanguage,
-          terms: normalizedTerms.map(({id, source, target}) => ({id, source, target})),
-        });
-        if (!savedGlossary) throw new Error("Session glossary template is unavailable");
       } else if (glossaryId) {
         savedGlossary = await GlossaryService.updateGlossary(glossaryId, {
           name: normalizedName,
@@ -722,16 +701,9 @@ export function GlossaryFormView({
               </nav>
 
               <div className="mt-4">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h1 className="text-[32px] font-bold leading-tight text-[#21175c]">
-                    {mode === "create" ? copy.form.createTitle : copy.form.editTitle}
-                  </h1>
-                  {mode === "edit" && isSessionGlossaryTemplate(glossaryId) ? (
-                    <span className="rounded-full bg-[#eaf1ff] px-2.5 py-1 text-[12px] font-bold text-[#31548a]">
-                      {copy.common.sampleData}
-                    </span>
-                  ) : null}
-                </div>
+                <h1 className="text-[32px] font-bold leading-tight text-[#21175c]">
+                  {mode === "create" ? copy.form.createTitle : copy.form.editTitle}
+                </h1>
                 <p className="mt-1.5 text-[14px] leading-5 text-[#716b79]">
                   {mode === "create" ? copy.form.createDescription : copy.form.editDescription}
                 </p>
