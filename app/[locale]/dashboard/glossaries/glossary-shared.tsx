@@ -25,13 +25,7 @@ import {
   type GlossaryCopy,
   type GlossaryLocale,
 } from "./glossary-copy";
-import {
-  getSessionGlossaryPermissions,
-  inviteSessionGlossaryUser,
-  isSessionGlossaryTemplate,
-  removeSessionGlossaryPermission,
-  setSessionGlossaryPublic,
-} from "./glossary-session-template";
+import {DisabledReason} from "@/components/disabled-reason";
 import {ErrorDetails} from "@/components/error-details";
 import {UsernameCombobox, UsernameNoticeLine} from "@/components/username-combobox";
 import {useDescribeError} from "@/hooks/use-describe-error";
@@ -182,11 +176,14 @@ export function GlossaryShareDialog({
   glossary,
   open,
   onOpenChange,
+  canRemove = true,
 }: {
   copy: GlossaryCopy;
   glossary: GlossaryResponse | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** False for an admin who is not the owner: the API lets only the owner remove access. */
+  canRemove?: boolean;
 }) {
   const [permissions, setPermissions] = useState<GlossaryPermissionAdminResponse | null>(null);
   const [username, setUsername] = useState("");
@@ -195,8 +192,7 @@ export function GlossaryShareDialog({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<UiError | null>(null);
   const {describeError} = useDescribeError();
-  // The guided tour's sample glossary has no real accounts behind it.
-  const userSearch = useUserSearch({enabled: !isSessionGlossaryTemplate(glossary)});
+  const userSearch = useUserSearch();
   const resetUserSearch = userSearch.reset;
 
   const loadPermissions = useCallback(async () => {
@@ -206,13 +202,7 @@ export function GlossaryShareDialog({
     setErrorMessage(null);
 
     try {
-      if (isSessionGlossaryTemplate(glossary)) {
-        const sessionPermissions = getSessionGlossaryPermissions();
-        if (!sessionPermissions) throw new Error("Session glossary permissions are unavailable");
-        setPermissions(sessionPermissions);
-      } else {
-        setPermissions(await GlossaryService.getGlossaryPermissions(glossary.id));
-      }
+      setPermissions(await GlossaryService.getGlossaryPermissions(glossary.id));
     } catch (error) {
       console.error("Failed to load glossary permissions", error);
       setPermissions(null);
@@ -265,24 +255,18 @@ export function GlossaryShareDialog({
     setErrorMessage(null);
 
     try {
-      if (isSessionGlossaryTemplate(glossary)) {
-        const sessionPermissions = setSessionGlossaryPublic(nextPublic);
-        if (!sessionPermissions) throw new Error("Session glossary permissions are unavailable");
-        setPermissions(sessionPermissions);
-      } else {
-        if (nextPublic) {
-          await GlossaryService.createGlossaryPermission(glossary.id, {
-            principalType: "public",
-            principalId: null,
-            permission: "clone",
-            expiresAt: null,
-          });
-        } else if (permissions?.publicPermission) {
-          await GlossaryService.deleteGlossaryPermission(glossary.id, permissions.publicPermission.id);
-        }
-
-        await loadPermissions();
+      if (nextPublic) {
+        await GlossaryService.createGlossaryPermission(glossary.id, {
+          principalType: "public",
+          principalId: null,
+          permission: "clone",
+          expiresAt: null,
+        });
+      } else if (permissions?.publicPermission) {
+        await GlossaryService.deleteGlossaryPermission(glossary.id, permissions.publicPermission.id);
       }
+
+      await loadPermissions();
     } catch (error) {
       console.error("Failed to update public glossary permission", error);
       setErrorMessage(describeError(error, copy.share.publicError));
@@ -305,29 +289,23 @@ export function GlossaryShareDialog({
 
     try {
       const normalizedExpiration = expiresAt ? new Date(expiresAt + "T23:59:59").toISOString() : null;
-      if (isSessionGlossaryTemplate(glossary)) {
-        const sessionPermissions = inviteSessionGlossaryUser(normalizedUsername, normalizedExpiration);
-        if (!sessionPermissions) throw new Error("Session glossary permissions are unavailable");
-        setPermissions(sessionPermissions);
-      } else {
-        // An account's username (not an email, not another letter case) is what permissions are matched on.
-        // A name nobody has used, or a lookup that failed, is invited as typed.
-        const resolution = await userSearch.resolve(normalizedUsername);
-        if (resolution.status === "found" && blockedUsernames.has(resolution.user.username.toLowerCase())) {
-          setErrorMessage(
-            uiError(fillName(copy.share.alreadyHasAccess, resolution.user.displayName || resolution.user.username)),
-          );
-          return;
-        }
-
-        await GlossaryService.createGlossaryPermission(glossary.id, {
-          principalType: "user",
-          principalId: resolution.status === "found" ? resolution.user.username : normalizedUsername,
-          permission: "clone",
-          expiresAt: normalizedExpiration,
-        });
-        await loadPermissions();
+      // An account's username (not an email, not another letter case) is what permissions are matched on.
+      // A name nobody has used, or a lookup that failed, is invited as typed.
+      const resolution = await userSearch.resolve(normalizedUsername);
+      if (resolution.status === "found" && blockedUsernames.has(resolution.user.username.toLowerCase())) {
+        setErrorMessage(
+          uiError(fillName(copy.share.alreadyHasAccess, resolution.user.displayName || resolution.user.username)),
+        );
+        return;
       }
+
+      await GlossaryService.createGlossaryPermission(glossary.id, {
+        principalType: "user",
+        principalId: resolution.status === "found" ? resolution.user.username : normalizedUsername,
+        permission: "clone",
+        expiresAt: normalizedExpiration,
+      });
+      await loadPermissions();
       setUsername("");
       setExpiresAt("");
       userSearch.reset();
@@ -346,14 +324,8 @@ export function GlossaryShareDialog({
     setErrorMessage(null);
 
     try {
-      if (isSessionGlossaryTemplate(glossary)) {
-        const sessionPermissions = removeSessionGlossaryPermission(permission.id);
-        if (!sessionPermissions) throw new Error("Session glossary permissions are unavailable");
-        setPermissions(sessionPermissions);
-      } else {
-        await GlossaryService.deleteGlossaryPermission(glossary.id, permission.id);
-        await loadPermissions();
-      }
+      await GlossaryService.deleteGlossaryPermission(glossary.id, permission.id);
+      await loadPermissions();
     } catch (error) {
       console.error("Failed to remove glossary permission", error);
       setErrorMessage(describeError(error, copy.share.removeError));
@@ -402,6 +374,16 @@ export function GlossaryShareDialog({
             </div>
             {busyKey === "public" ? (
               <LoaderCircle className="mt-0.5 size-6 animate-spin text-[#f06317]" />
+            ) : isPublic && !canRemove ? (
+              <DisabledReason reason={copy.common.noPermission}>
+                <Switch
+                  aria-label={copy.share.public}
+                  checked={isPublic}
+                  className="h-7 w-12 data-[state=checked]:bg-[#0f8277] data-[state=unchecked]:bg-[#d6d1dd] [&_[data-slot=switch-thumb]]:size-6"
+                  disabled
+                  onCheckedChange={(checked) => void handlePublicChange(checked)}
+                />
+              </DisabledReason>
             ) : (
               <Switch
                 aria-label={copy.share.public}
@@ -508,16 +490,29 @@ export function GlossaryShareDialog({
                             {levelLabel}
                           </span>
                         ) : null}
-                        <button
-                          aria-label={copy.share.remove}
-                          className="grid size-8 place-items-center rounded-[6px] text-[#756e7d] transition-colors hover:bg-[#fff0ed] hover:text-[#d92d20] disabled:opacity-40"
-                          disabled={Boolean(busyKey)}
-                          onClick={() => void handleRemove(permission)}
-                          title={copy.share.remove}
-                          type="button"
-                        >
-                          {busyKey === permission.id ? <LoaderCircle className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
-                        </button>
+                        {canRemove ? (
+                          <button
+                            aria-label={copy.share.remove}
+                            className="grid size-8 place-items-center rounded-[6px] text-[#756e7d] transition-colors hover:bg-[#fff0ed] hover:text-[#d92d20] disabled:opacity-40"
+                            disabled={Boolean(busyKey)}
+                            onClick={() => void handleRemove(permission)}
+                            title={copy.share.remove}
+                            type="button"
+                          >
+                            {busyKey === permission.id ? <LoaderCircle className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                          </button>
+                        ) : (
+                          <DisabledReason reason={copy.common.noPermission}>
+                            <button
+                              aria-label={copy.share.remove}
+                              className="grid size-8 place-items-center rounded-[6px] text-[#756e7d] opacity-40"
+                              disabled
+                              type="button"
+                            >
+                              <Trash2 className="size-4" />
+                            </button>
+                          </DisabledReason>
+                        )}
                       </div>
                     );
                   })

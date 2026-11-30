@@ -27,9 +27,8 @@ export type UserResolution =
 /**
  * Username suggestions while typing. Call `search(text)` on every change: it waits for a pause in typing,
  * cancels the request the next keystroke made obsolete, and ignores a late answer for old text.
- * Pass `enabled: false` where no real account lookup applies (the guided tour's sample glossary).
  */
-export function useUserSearch({ enabled = true, delayMs = 250, limit = 10 } = {}) {
+export function useUserSearch({ delayMs = 250, limit = 10 } = {}) {
   const [state, setState] = useState<UserSearchState>(IDLE);
 
   const timerRef = useRef<number | null>(null);
@@ -72,13 +71,13 @@ export function useUserSearch({ enabled = true, delayMs = 250, limit = 10 } = {}
     (text: string) => {
       cancelPending();
       const query = text.trim();
-      if (!enabled || query.length < MIN_USER_QUERY_LENGTH) {
+      if (query.length < MIN_USER_QUERY_LENGTH) {
         setState(IDLE);
         return;
       }
       timerRef.current = window.setTimeout(() => void run(query), delayMs);
     },
-    [cancelPending, delayMs, enabled, run],
+    [cancelPending, delayMs, run],
   );
 
   const reset = useCallback(() => {
@@ -94,7 +93,7 @@ export function useUserSearch({ enabled = true, delayMs = 250, limit = 10 } = {}
   const resolve = useCallback(
     async (text: string): Promise<UserResolution> => {
       const query = text.trim();
-      if (!enabled || query.length < MIN_USER_QUERY_LENGTH) return { status: "unavailable" };
+      if (query.length < MIN_USER_QUERY_LENGTH) return { status: "unavailable" };
 
       let items: UserSuggestion[];
       if (lastAnswerRef.current?.query === query) {
@@ -111,7 +110,7 @@ export function useUserSearch({ enabled = true, delayMs = 250, limit = 10 } = {}
       const user = findExactUser(query, items);
       return user ? { status: "found", user } : { status: "unknown" };
     },
-    [enabled, limit],
+    [limit],
   );
 
   useMountEffect(() => cancelPending);

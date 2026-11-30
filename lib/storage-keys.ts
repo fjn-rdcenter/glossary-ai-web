@@ -20,9 +20,6 @@ export const DESKTOP_NOTIFICATIONS_STORAGE_KEY = `${PREFIX}desktop_notifications
 export const getGlossaryTourStageStorageKey = (userId: string) =>
   `${PREFIX}glossary_tour_stage_${userId}`;
 
-/** sessionStorage */
-export const SESSION_GLOSSARY_TEMPLATE_STORAGE_KEY = `${PREFIX}session_glossary_template_v2`;
-
 /** Developer debug flags, set by hand in the browser console. */
 export const MARKDOWN_DOCUMENT_WORKER_DEBUG_STORAGE_KEY = `${PREFIX}debug_markdown_document_worker`;
 export const FILE_VIEWER_DEBUG_STORAGE_KEY = `${PREFIX}debug_file_viewer`;
