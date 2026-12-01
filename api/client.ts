@@ -4,10 +4,11 @@
  */
 
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from "axios";
-import { authClient } from "./auth-client";
-import { ACCESS_TOKEN_STORAGE_KEY, clearAuthSession, storeAccessToken } from "./auth-session";
+import { authClient, rejectAsApiError, setRequestId } from "./auth-client";
+import { clearAuthSession, getStoredAccessToken, isLoggedOut, storeAccessToken } from "./auth-session";
 import { API_CONFIG } from "./config";
-import { AppError } from "@/lib/error-utils";
+import { toApiError } from "@/lib/api-error";
+import { TOKEN_REFRESH_LOCK, withLock } from "@/lib/tab-locks";
 
 type RetriableRequestConfig = InternalAxiosRequestConfig & {
   _retry?: boolean;
@@ -32,24 +33,6 @@ const apiClient: AxiosInstance = axios.create({
 
 let refreshPromise: Promise<string> | null = null;
 let forcedLogout: Promise<void> | null = null;
-
-function getAppError(error: AxiosError): AppError {
-  const data = error.response?.data as {
-    detail?: string | { message?: string };
-    message?: string;
-    error?: { code?: string };
-    code?: string;
-  } | undefined;
-  const detailMessage = typeof data?.detail === "string" ? data.detail : data?.detail?.message;
-
-  return new AppError(
-    detailMessage || data?.message || "An unexpected error occurred",
-    error.response?.status ?? (error.request ? 0 : 0),
-    data?.error?.code || data?.code || (error.request ? "NETWORK_ERROR" : "UNKNOWN_ERROR"),
-    data?.detail ?? null,
-    error,
-  );
-}
 
 function isAuthEndpoint(url?: string): boolean {
   return [
@@ -95,21 +78,31 @@ async function forceLogout(): Promise<void> {
   return forcedLogout;
 }
 
-async function refreshAccessToken(): Promise<string> {
-  const response = await authClient.post<TokenResponse>(API_CONFIG.ENDPOINTS.AUTH.REFRESH, {});
-  const accessToken = response.data.data?.access_token ?? response.data.access_token;
+/**
+ * Exchange the refresh cookie for a new access token, one tab at a time: tabs share the cookie, and the API
+ * revokes every session of a user whose rotated refresh token comes back. When the stored token is no longer
+ * `staleToken`, another tab refreshed while this one waited, and its token is used instead.
+ */
+async function refreshAccessToken(staleToken = getStoredAccessToken()): Promise<string> {
+  return withLock(TOKEN_REFRESH_LOCK, async () => {
+    const storedToken = getStoredAccessToken();
+    if (storedToken && storedToken !== staleToken) return storedToken;
 
-  if (!accessToken) {
-    throw new Error("Refresh response did not include an access token");
-  }
+    const response = await authClient.post<TokenResponse>(API_CONFIG.ENDPOINTS.AUTH.REFRESH, {});
+    const accessToken = response.data.data?.access_token ?? response.data.access_token;
 
-  storeAccessToken(accessToken);
-  return accessToken;
+    if (!accessToken) {
+      throw new Error("Refresh response did not include an access token");
+    }
+
+    storeAccessToken(accessToken);
+    return accessToken;
+  });
 }
 
-function refreshAccessTokenOnce(): Promise<string> {
+function refreshAccessTokenOnce(staleToken: string | null): Promise<string> {
   if (!refreshPromise) {
-    refreshPromise = refreshAccessToken().finally(() => {
+    refreshPromise = refreshAccessToken(staleToken).finally(() => {
       refreshPromise = null;
     });
   }
@@ -119,10 +112,11 @@ function refreshAccessTokenOnce(): Promise<string> {
 
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
+    setRequestId(config);
     if (typeof window === "undefined" || !config.headers) return config;
 
     const request = config as RetriableRequestConfig;
-    const accessToken = localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY);
+    const accessToken = getStoredAccessToken();
     request._accessToken = accessToken;
 
     if (accessToken) {
@@ -143,16 +137,14 @@ apiClient.interceptors.response.use(
     const isUnauthorized = error.response?.status === 401;
 
     if (!isUnauthorized || !originalRequest || isAuthEndpoint(originalRequest.url)) {
-      return Promise.reject(getAppError(error));
+      return rejectAsApiError(error);
     }
 
-    if (typeof window !== "undefined" && localStorage.getItem("user_logged_out") === "true") {
-      return Promise.reject(getAppError(error));
+    if (isLoggedOut()) {
+      return rejectAsApiError(error);
     }
 
-    const currentAccessToken = typeof window === "undefined"
-      ? null
-      : localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY);
+    const currentAccessToken = getStoredAccessToken();
 
     // A sibling request may have already refreshed while this stale 401 was in flight.
     if (!originalRequest._retry && currentAccessToken && currentAccessToken !== originalRequest._accessToken) {
@@ -163,18 +155,18 @@ apiClient.interceptors.response.use(
 
     if (originalRequest._retry) {
       await forceLogout();
-      return Promise.reject(getAppError(error));
+      return rejectAsApiError(error);
     }
 
     originalRequest._retry = true;
 
     try {
-      const accessToken = await refreshAccessTokenOnce();
+      const accessToken = await refreshAccessTokenOnce(originalRequest._accessToken ?? null);
       originalRequest.headers.Authorization = `Bearer ${accessToken}`;
       return apiClient(originalRequest);
     } catch (refreshError) {
       await forceLogout();
-      return Promise.reject(refreshError);
+      return Promise.reject(toApiError(refreshError));
     }
   },
 );

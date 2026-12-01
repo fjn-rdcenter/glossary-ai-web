@@ -8,7 +8,8 @@ const __dirname = path.dirname(__filename)
 const withNextIntl = createNextIntlPlugin(
   './i18n/request.ts' 
 );
-const basePath = "/new";
+// Empty, or a prefix such as "/app". Next.js rejects "/".
+const basePath = "";
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -18,16 +19,23 @@ const nextConfig = {
     root: path.resolve(process.cwd()),
   },
   basePath,
-  // async redirects() {
-  //   return [
-  //     {
-  //       source: '/new/:path*',
-  //       destination: basePath,
-  //       basePath: false,
-  //       permanent: true,
-  //     },
-  //   ]
-  // },
+  async redirects() {
+    return [
+      // The app used to be served under /new. Old links keep their page: /new/vi/login/ -> /vi/login/.
+      // Temporary (307): browsers remember a permanent redirect, which would be hard to take back.
+      // Needs its own rule: with nothing after /new, '/:path*' would give an empty Location.
+      {
+        source: '/new',
+        destination: '/',
+        permanent: false,
+      },
+      {
+        source: '/new/:path+',
+        destination: '/:path+',
+        permanent: false,
+      },
+    ]
+  },
   env: {
     API_BASE_URL: process.env.API_BASE_URL,
     NEXT_PUBLIC_BASE_PATH: basePath,

@@ -419,6 +419,11 @@ html body[data-scroll-locked] {
     0 14px 30px rgb(31 46 83 / 13%);
 }
 
+/* The guided tour's example card: dashed, so it does not pass for one of the user's glossaries. */
+.glossary-reference-card.is-tour-demo .glossary-reference-surface {
+  border: 2px dashed #6d65b0;
+}
+
 .dashboard-glossary-reference-card {
   position: relative;
   isolation: isolate;

@@ -60,15 +60,30 @@ import {getTranslatedFileName} from "@/lib/translation-file-name";
 import type {GlossaryResponse, SourceDocumentResponse, StatusEnum} from "@/lib/types";
 import {formatBytes} from "@/lib/utils";
 import {DashboardFooter, DashboardHeader} from "../dashboard-shell";
+import {glossaryCopy} from "../glossaries/glossary-copy";
 import {
   GlossaryFormView,
   type GlossaryFormInitialValues,
 } from "../glossaries/glossary-form-view";
 import {TranslateGuidedTour} from "./translate-guided-tour";
 import {TranslationPreviewDialog} from "./translation-preview-dialog";
+import {ErrorDetails} from "@/components/error-details";
+import {useDescribeError} from "@/hooks/use-describe-error";
+import type {ErrorParams} from "@/lib/api-error";
+import {uiError, type UiError} from "@/lib/error-message";
 
 const MAX_FILES = 5;
 const GLOSSARIES_PER_PAGE = 4;
+
+/** Whose glossaries the picker lists: the user's own, the ones shared with them (accepted), or public ones. */
+type GlossaryScope = "mine" | "shared" | "public";
+const GLOSSARY_SCOPES: readonly GlossaryScope[] = ["mine", "shared", "public"];
+
+function fetchGlossaryPage(scope: GlossaryScope, params: {search?: string; page: number; size: number}) {
+  if (scope === "public") return GlossaryService.getPublicGlossaries(params);
+  if (scope === "shared") return GlossaryService.getSharedWithMeGlossaries(params);
+  return GlossaryService.getGlossaries(params);
+}
 const UPLOADED_FILES_PER_PAGE = 8;
 const PIPELINE_FILE_EXTENSIONS = new Set(["docx", "xlsx", "xlsm", "pptx"]);
 
@@ -99,7 +114,7 @@ type WorkflowStep = "configure" | "processing" | "complete";
 type TranslationRunStatus = StatusEnum | "uploading";
 type TranslationRunState = {
   documentId?: string;
-  errorMessage?: string;
+  failure?: UiError;
   fileId: string;
   jobId?: string;
   progress: number;
@@ -179,6 +194,7 @@ type TranslateCopy = {
   searchGlossary: string;
   loadingGlossaries: string;
   emptyGlossaries: string;
+  ownedBy: string;
   glossaryError: string;
   terms: string;
   createGlossary: string;
@@ -271,6 +287,7 @@ const translateCopy: Record<TranslateLocale, TranslateCopy> = {
     searchGlossary: "Tìm theo tên glossary...",
     loadingGlossaries: "Đang tải glossary...",
     emptyGlossaries: "Không tìm thấy glossary phù hợp.",
+    ownedBy: "bởi",
     glossaryError: "Không thể tải danh sách glossary.",
     terms: "thuật ngữ",
     createGlossary: "Tạo mới glossary",
@@ -361,6 +378,7 @@ const translateCopy: Record<TranslateLocale, TranslateCopy> = {
     searchGlossary: "Search glossaries...",
     loadingGlossaries: "Loading glossaries...",
     emptyGlossaries: "No matching glossaries found.",
+    ownedBy: "by",
     glossaryError: "Unable to load glossaries.",
     terms: "terms",
     createGlossary: "Create glossary",
@@ -451,6 +469,7 @@ const translateCopy: Record<TranslateLocale, TranslateCopy> = {
     searchGlossary: "用語集を検索...",
     loadingGlossaries: "用語集を読み込み中...",
     emptyGlossaries: "該当する用語集がありません。",
+    ownedBy: "作成者:",
     glossaryError: "用語集を読み込めません。",
     terms: "用語",
     createGlossary: "用語集を新規作成",
@@ -1119,11 +1138,15 @@ export function TranslateConfigure() {
   const [glossaries, setGlossaries] = useState<GlossaryResponse[]>([]);
   const [glossarySearch, setGlossarySearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [glossaryScope, setGlossaryScope] = useState<GlossaryScope>("mine");
   const [glossaryPage, setGlossaryPage] = useState(1);
   const [glossaryPages, setGlossaryPages] = useState(1);
   const [isLoadingGlossaries, setIsLoadingGlossaries] = useState(true);
   const [glossaryLoadError, setGlossaryLoadError] = useState(false);
-  const [glossaryNotice, setGlossaryNotice] = useState("");
+  const [glossaryNotice, setGlossaryNotice] = useState<UiError | null>(null);
+  const {describeError, describeFailureReason} = useDescribeError();
+  const jobFailure = (job: {status: string; errorCode?: string | null; errorParams?: ErrorParams | null}) =>
+    job.status === "failed" ? uiError(describeFailureReason(job.errorCode, job.errorParams)) : undefined;
   const [reloadGlossaries, setReloadGlossaries] = useState(0);
   const [isSuggesting, setIsSuggesting] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -1134,7 +1157,7 @@ export function TranslateConfigure() {
   const [pendingNavigation, setPendingNavigation] = useState<string | null>(null);
   const [workflowStep, setWorkflowStep] = useState<WorkflowStep>("configure");
   const [translationRuns, setTranslationRuns] = useState<Record<string, TranslationRunState>>({});
-  const [workflowNotice, setWorkflowNotice] = useState("");
+  const [workflowNotice, setWorkflowNotice] = useState<UiError | null>(null);
   const [detailsFileId, setDetailsFileId] = useState<string | null>(null);
   const [activeFileAction, setActiveFileAction] = useState<string | null>(null);
   const [previewFileId, setPreviewFileId] = useState<string | null>(null);
@@ -1331,7 +1354,7 @@ export function TranslateConfigure() {
       setGlossaryLoadError(false);
 
       try {
-        const response = await GlossaryService.getGlossaries({
+        const response = await fetchGlossaryPage(glossaryScope, {
           page: glossaryPage,
           search: debouncedSearch || undefined,
           size: GLOSSARIES_PER_PAGE,
@@ -1362,7 +1385,7 @@ export function TranslateConfigure() {
     return () => {
       isMounted = false;
     };
-  }, [debouncedSearch, glossaryPage, reloadGlossaries]);
+  }, [debouncedSearch, glossaryPage, glossaryScope, reloadGlossaries]);
 
   useEffect(() => {
     document.body.classList.toggle("translate-language-select-open", openLanguageSelect !== null);
@@ -1418,8 +1441,8 @@ export function TranslateConfigure() {
       const destination = new URL(anchor.href, window.location.href);
       if (destination.protocol !== "http:" && destination.protocol !== "https:") return;
 
+      // Cancel only the navigation: the link's own handlers still run, and Next's Link skips a prevented click.
       event.preventDefault();
-      event.stopImmediatePropagation();
       setPendingNavigation(destination.href);
     };
 
@@ -1530,7 +1553,7 @@ export function TranslateConfigure() {
   });
 
   const changeSourceLanguage = (nextLanguage: SupportedLanguageCode) => {
-    setGlossaryNotice("");
+    setGlossaryNotice(null);
     setGlossaryPage(1);
     updateActiveFileConfig((currentConfig) => ({
       ...currentConfig,
@@ -1540,7 +1563,7 @@ export function TranslateConfigure() {
   };
 
   const changeTargetLanguage = (nextLanguage: SupportedLanguageCode) => {
-    setGlossaryNotice("");
+    setGlossaryNotice(null);
     setGlossaryPage(1);
     updateActiveFileConfig((currentConfig) => ({
       ...currentConfig,
@@ -1550,7 +1573,7 @@ export function TranslateConfigure() {
   };
 
   const swapLanguages = () => {
-    setGlossaryNotice("");
+    setGlossaryNotice(null);
     setGlossaryPage(1);
     updateActiveFileConfig((currentConfig) => ({
       ...currentConfig,
@@ -1560,7 +1583,7 @@ export function TranslateConfigure() {
   };
 
   const toggleGlossary = (glossaryId: string) => {
-    setGlossaryNotice("");
+    setGlossaryNotice(null);
     updateActiveFileConfig((currentConfig) => {
       const nextSelection = new Set(currentConfig.selectedGlossaryIds);
       if (nextSelection.has(glossaryId)) nextSelection.delete(glossaryId);
@@ -1641,7 +1664,7 @@ export function TranslateConfigure() {
         .replace("{count}", String(targetFiles.length)),
     });
     setBulkApplySection(null);
-    setGlossaryNotice("");
+    setGlossaryNotice(null);
   };
 
   const undoBulkApply = () => {
@@ -1666,12 +1689,19 @@ export function TranslateConfigure() {
   };
 
   const openCreateGlossary = () => {
-    setGlossaryNotice("");
+    setGlossaryNotice(null);
     openGlossaryForm({
       sourceLanguage,
       targetLanguage,
       terms: [],
     });
+  };
+
+  const changeGlossaryScope = (scope: GlossaryScope) => {
+    if (scope === glossaryScope) return;
+    setGlossaryNotice(null);
+    setGlossaryScope(scope);
+    setGlossaryPage(1);
   };
 
   const handleGlossarySaved = (createdGlossary: GlossaryResponse) => {
@@ -1680,6 +1710,7 @@ export function TranslateConfigure() {
       selectedGlossaryIds: new Set([...currentConfig.selectedGlossaryIds, createdGlossary.id]),
     }));
     setGlossarySearch("");
+    setGlossaryScope("mine"); // a glossary just created is the user's own
     setGlossaryPage(1);
     setReloadGlossaries((currentValue) => currentValue + 1);
     setIsCreateOpen(false);
@@ -1690,7 +1721,7 @@ export function TranslateConfigure() {
     if (!activeFile) return;
 
     setIsSuggesting(true);
-    setGlossaryNotice("");
+    setGlossaryNotice(null);
 
     try {
       let recommendationFileId = activeFile.documentId;
@@ -1715,7 +1746,7 @@ export function TranslateConfigure() {
       );
 
       if (suggestedTerms.length === 0) {
-        setGlossaryNotice(copy.noSuggestion);
+        setGlossaryNotice(uiError(copy.noSuggestion));
         return;
       }
 
@@ -1728,7 +1759,7 @@ export function TranslateConfigure() {
       });
     } catch (error) {
       console.error("Failed to recommend glossary terms", error);
-      setGlossaryNotice(copy.glossaryError);
+      setGlossaryNotice(describeError(error, copy.glossaryError));
     } finally {
       setIsSuggesting(false);
     }
@@ -1764,7 +1795,7 @@ export function TranslateConfigure() {
 
     patchTranslationRun(fileId, {
       documentId,
-      errorMessage: undefined,
+      failure: undefined,
       jobId: undefined,
       progress: documentId ? 10 : 2,
       status: "uploading",
@@ -1799,37 +1830,31 @@ export function TranslateConfigure() {
         : await TranslationService.startTranslation(translationRequest);
       if (!isCurrentAttempt()) return;
 
-      let status = translation.status;
       patchTranslationRun(fileId, {
         documentId,
-        errorMessage: translation.errorMessage,
+        failure: jobFailure(translation),
         jobId: translation.id,
         progress: clampProgress(translation.progress),
-        status,
+        status: translation.status,
         targetDocument: translation.targetDocument,
       });
 
-      while (isCurrentAttempt() && !TERMINAL_TRANSLATION_STATUSES.has(status)) {
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 1500));
-        if (!isCurrentAttempt()) return;
-
-        const latestTranslation = await TranslationService.getTranslationStatus(translation.id);
-        if (!isCurrentAttempt()) return;
-
-        status = latestTranslation.status;
-        patchTranslationRun(fileId, {
-          errorMessage: latestTranslation.errorMessage,
-          progress: clampProgress(latestTranslation.progress),
-          status,
-          targetDocument: latestTranslation.targetDocument,
-        });
-      }
+      await TranslationService.watchJob(translation, {
+        isStopped: () => !isCurrentAttempt(),
+        onUpdate: (latestTranslation) =>
+          patchTranslationRun(fileId, {
+            failure: jobFailure(latestTranslation),
+            progress: clampProgress(latestTranslation.progress),
+            status: latestTranslation.status,
+            targetDocument: latestTranslation.targetDocument,
+          }),
+      });
     } catch (error) {
       if (!isCurrentAttempt()) return;
 
       console.error("Failed to translate file", error);
       patchTranslationRun(fileId, {
-        errorMessage: error instanceof Error && error.message ? error.message : workflow.genericError,
+        failure: describeError(error),
         status: "failed",
       });
     }
@@ -1853,13 +1878,13 @@ export function TranslateConfigure() {
 
     translationRunsRef.current = initialRuns;
     setTranslationRuns(initialRuns);
-    setWorkflowNotice("");
+    setWorkflowNotice(null);
     setWorkflowStep("processing");
     pendingFiles.forEach((file) => void runFileTranslation(file.id));
   };
 
   const retryTranslation = (fileId: string) => {
-    setWorkflowNotice("");
+    setWorkflowNotice(null);
     setWorkflowStep("processing");
     void runFileTranslation(fileId);
   };
@@ -1867,7 +1892,7 @@ export function TranslateConfigure() {
   const retryAllTranslations = () => {
     if (retryableFileIds.length === 0) return;
 
-    setWorkflowNotice("");
+    setWorkflowNotice(null);
     setWorkflowStep("processing");
     retryableFileIds.forEach((fileId) => void runFileTranslation(fileId));
   };
@@ -1877,7 +1902,7 @@ export function TranslateConfigure() {
     if (!run?.jobId || TERMINAL_TRANSLATION_STATUSES.has(run.status)) return;
 
     setCancellingFileId(fileId);
-    setWorkflowNotice("");
+    setWorkflowNotice(null);
 
     try {
       await TranslationService.cancelTranslation(run.jobId);
@@ -1890,7 +1915,7 @@ export function TranslateConfigure() {
       patchTranslationRun(fileId, {status: "cancelled"});
     } catch (error) {
       console.error("Failed to cancel file translation", error);
-      if (isWorkflowMountedRef.current) setWorkflowNotice(workflow.cancelFileError);
+      if (isWorkflowMountedRef.current) setWorkflowNotice(describeError(error, workflow.cancelFileError));
     } finally {
       if (isWorkflowMountedRef.current) setCancellingFileId(null);
     }
@@ -1932,7 +1957,7 @@ export function TranslateConfigure() {
 
     const actionKey = fileId + ":" + mode;
     setActiveFileAction(actionKey);
-    setWorkflowNotice("");
+    setWorkflowNotice(null);
 
     try {
       const blob = await TranslationService.downloadTranslatedDocument(run.jobId);
@@ -1954,7 +1979,7 @@ export function TranslateConfigure() {
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), mode === "preview" ? 60000 : 1000);
     } catch (error) {
       console.error("Failed to open translated document", error);
-      setWorkflowNotice(workflow.actionError);
+      setWorkflowNotice(describeError(error, workflow.actionError));
     } finally {
       setActiveFileAction(null);
     }
@@ -1965,7 +1990,7 @@ export function TranslateConfigure() {
   };
 
   const startReconfigureMode = () => {
-    setWorkflowNotice("");
+    setWorkflowNotice(null);
     setReconfigureFileIds(new Set());
     setIsReconfigureMode(true);
   };
@@ -2002,8 +2027,8 @@ export function TranslateConfigure() {
     setPendingFiles(selectedFiles);
     setFileConfigs(selectedConfigs);
     setActiveFileId(selectedFiles[0]?.id ?? null);
-    setGlossaryNotice("");
-    setWorkflowNotice("");
+    setGlossaryNotice(null);
+    setWorkflowNotice(null);
     setReconfigureFileIds(new Set());
     setIsReconfigureMode(false);
     setWorkflowStep("configure");
@@ -2418,7 +2443,7 @@ export function TranslateConfigure() {
                       className="relative z-[2] flex min-w-0 flex-1 items-center gap-3 rounded-[6px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#21175c]"
                       onClick={() => {
                         setActiveFileId(item.id);
-                        setGlossaryNotice("");
+                        setGlossaryNotice(null);
                       }}
                       title={`${copy.selectFileToConfigure}: ${item.metadata.name}`}
                       type="button"
@@ -2601,7 +2626,15 @@ export function TranslateConfigure() {
                 </div>
               </div>
 
-              <div className="relative mt-4">
+              <div className="mt-4 inline-grid w-full grid-cols-3 rounded-[7px] bg-[#f0edf4] p-1 sm:w-[420px]" role="group">
+                {GLOSSARY_SCOPES.map((scope) => (
+                  <button aria-pressed={glossaryScope === scope} className={`h-8 truncate rounded-[5px] px-2 text-[12px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#21175c] disabled:cursor-not-allowed disabled:opacity-45 ${glossaryScope === scope ? "bg-white text-[#21175c] shadow-sm" : "text-[#716b79] hover:text-[#21175c]"}`} disabled={!activeFile} key={scope} onClick={() => changeGlossaryScope(scope)} type="button">
+                    {glossaryCopy[currentLocale].list[scope]}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative mt-3">
                 <Search aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-[#827c89]" />
                 <Input aria-label={copy.searchGlossary} className="h-12 rounded-[8px] border-[#cfc9d8] bg-white pl-12 text-[13px] shadow-none focus-visible:border-[#8f7bc0] focus-visible:ring-[#c7bfff]/30" disabled={!activeFile} onChange={(event) => setGlossarySearch(event.target.value)} placeholder={copy.searchGlossary} value={glossarySearch} />
               </div>
@@ -2629,6 +2662,12 @@ export function TranslateConfigure() {
                             <span>{languageName(glossary.targetLanguage, currentLocale)}</span>
                             <span aria-hidden="true">&middot;</span>
                             <span>{new Intl.NumberFormat(currentLocale).format(glossary.termCount ?? 0)} {copy.terms}</span>
+                            {glossaryScope !== "mine" && glossary.ownerName ? (
+                              <>
+                                <span aria-hidden="true">&middot;</span>
+                                <span className="truncate" title={glossary.ownerName}>{copy.ownedBy} {glossary.ownerName}</span>
+                              </>
+                            ) : null}
                           </span>
                         </span>
                       </button>
@@ -2642,7 +2681,7 @@ export function TranslateConfigure() {
                 <span className="min-w-[66px] text-center text-[11px] font-semibold text-[#5f5968]">{copy.page} {glossaryPage} {copy.of} {glossaryPages}</span>
                 <button aria-label={copy.nextPage} className="grid size-7 place-items-center rounded-full border border-[#d5d0dc] bg-white text-[#21175c] transition-colors hover:border-[#f06317] hover:text-[#f06317] disabled:cursor-not-allowed disabled:opacity-35" disabled={glossaryPage >= glossaryPages || isLoadingGlossaries} onClick={() => setGlossaryPage((currentPage) => Math.min(glossaryPages, currentPage + 1))} title={copy.nextPage} type="button"><ChevronRight aria-hidden="true" className="size-3.5" /></button>
               </div>
-              <p aria-live="polite" className="mt-2 min-h-4 text-[11px] font-medium text-[#b24a00]">{glossaryNotice}</p>
+              <p aria-live="polite" className="mt-2 min-h-4 text-[11px] font-medium text-[#b24a00]">{glossaryNotice ? <ErrorDetails error={glossaryNotice} /> : null}</p>
             </div>
 
             <div className="mt-auto flex items-center justify-end border-t border-[#e5e1e9] pt-5">
@@ -2674,7 +2713,7 @@ export function TranslateConfigure() {
             </div>
 
             <p aria-live="polite" className="mt-3 min-h-4 text-[10px] font-medium text-[#b42318]">
-              {workflowNotice}
+              {workflowNotice ? <ErrorDetails error={workflowNotice} /> : null}
             </p>
 
             <div className="mt-4 border-t border-[#ebe8ee] pt-4">
@@ -2722,7 +2761,7 @@ export function TranslateConfigure() {
             </div>
 
             <p aria-live="polite" className="mt-3 min-h-4 text-[10px] font-medium text-[#b42318]">
-              {workflowNotice}
+              {workflowNotice ? <ErrorDetails error={workflowNotice} /> : null}
             </p>
 
             <div className="mt-4 flex flex-wrap items-center justify-center gap-3 border-t border-[#e1eee5] bg-white px-4 pt-4">
@@ -3063,7 +3102,7 @@ export function TranslateConfigure() {
           <div className="px-6 py-5">
             <p className="text-[10px] font-bold text-[#4c4655]">{workflow.errorDetails}</p>
             <p className="mt-2 rounded-[7px] border border-[#f0c4c0] bg-[#fff7f6] px-3 py-3 text-[11px] leading-5 text-[#9d2822]">
-              {detailsRun?.errorMessage || workflow.genericError}
+              <ErrorDetails error={detailsRun?.failure ?? uiError(workflow.genericError)} />
             </p>
           </div>
           <DialogFooter className="border-t border-[#ebe8ee] px-6 py-4">

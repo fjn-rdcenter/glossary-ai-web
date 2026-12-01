@@ -27,12 +27,10 @@ import {
   resolveGlossaryLocale,
 } from "./glossary-copy";
 import {GlossaryGuidedTour} from "./glossary-guided-tour";
-import {
-  getOrCreateSessionGlossaryTemplate,
-  isSessionGlossaryTemplate,
-  updateSessionGlossaryTemplate,
-} from "./glossary-session-template";
 import {GlossaryLanguage, GlossaryPageFrame} from "./glossary-shared";
+import {ErrorDetails} from "@/components/error-details";
+import {useDescribeError} from "@/hooks/use-describe-error";
+import {uiError, type UiError} from "@/lib/error-message";
 
 type GlossaryFormMode = "create" | "edit";
 
@@ -258,7 +256,8 @@ export function GlossaryFormView({
   const [importedCount, setImportedCount] = useState(0);
   const [isLoading, setIsLoading] = useState(mode === "edit");
   const [isSaving, setIsSaving] = useState(false);
-  const [errorMessage, setErrorMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState<UiError | null>(null);
+  const {describeError} = useDescribeError();
   const [fileError, setFileError] = useState("");
   const [isGlobalDragActive, setIsGlobalDragActive] = useState(false);
   const [pendingScrollTermKey, setPendingScrollTermKey] = useState<string | null>(null);
@@ -279,17 +278,10 @@ export function GlossaryFormView({
 
     const loadGlossary = async () => {
       setIsLoading(true);
-      setErrorMessage("");
+      setErrorMessage(null);
 
       try {
-        const sessionGlossary = isSessionGlossaryTemplate(glossaryId)
-          ? getOrCreateSessionGlossaryTemplate(locale)
-          : null;
-        if (isSessionGlossaryTemplate(glossaryId) && !sessionGlossary) {
-          throw new Error("Session glossary template is unavailable");
-        }
-
-        const firstPage = sessionGlossary ?? await GlossaryService.getGlossaryById(glossaryId, {
+        const firstPage = await GlossaryService.getGlossaryById(glossaryId, {
           page: 1,
           size: 100,
           sort: "source:asc",
@@ -335,7 +327,7 @@ export function GlossaryFormView({
         }));
       } catch (error) {
         console.error("Failed to load glossary form", error);
-        if (isMounted) setErrorMessage(copy.form.loadError);
+        if (isMounted) setErrorMessage(describeError(error, copy.form.loadError));
       } finally {
         if (isMounted) setIsLoading(false);
       }
@@ -346,7 +338,7 @@ export function GlossaryFormView({
     return () => {
       isMounted = false;
     };
-  }, [copy.form.loadError, glossaryId, locale, mode]);
+  }, [copy.form.loadError, glossaryId, mode]);
 
   const visibleTerms = useMemo(() => {
     const query = manualSearch.trim().toLocaleLowerCase();
@@ -395,7 +387,7 @@ export function GlossaryFormView({
     const target = draftTarget.trim();
 
     if (!source || !target) {
-      setErrorMessage(copy.form.incompleteTermsError);
+      setErrorMessage(uiError(copy.form.incompleteTermsError));
       return;
     }
 
@@ -413,7 +405,7 @@ export function GlossaryFormView({
     setDraftSource("");
     setDraftTarget("");
     draftTargetWasEditedRef.current = false;
-    setErrorMessage("");
+    setErrorMessage(null);
   };
 
   const handleRemoveTerm = (term: EditableTerm) => {
@@ -589,12 +581,12 @@ export function GlossaryFormView({
 
     const normalizedName = name.trim();
     if (!normalizedName || !sourceLanguage || !targetLanguage) {
-      setErrorMessage(copy.form.requiredError);
+      setErrorMessage(uiError(copy.form.requiredError));
       return;
     }
 
     if (sourceLanguage === targetLanguage) {
-      setErrorMessage(copy.form.sameLanguageError);
+      setErrorMessage(uiError(copy.form.sameLanguageError));
       return;
     }
 
@@ -605,12 +597,12 @@ export function GlossaryFormView({
     }));
 
     if (normalizedTerms.some((term) => !term.source || !term.target)) {
-      setErrorMessage(copy.form.incompleteTermsError);
+      setErrorMessage(uiError(copy.form.incompleteTermsError));
       return;
     }
 
     setIsSaving(true);
-    setErrorMessage("");
+    setErrorMessage(null);
 
     try {
       let savedGlossaryId = glossaryId;
@@ -632,15 +624,6 @@ export function GlossaryFormView({
             normalizedTerms.map(({source, target}) => ({source, target})),
           );
         }
-      } else if (glossaryId && isSessionGlossaryTemplate(glossaryId)) {
-        savedGlossary = updateSessionGlossaryTemplate({
-          name: normalizedName,
-          description: description.trim() || undefined,
-          sourceLanguage,
-          targetLanguage,
-          terms: normalizedTerms.map(({id, source, target}) => ({id, source, target})),
-        });
-        if (!savedGlossary) throw new Error("Session glossary template is unavailable");
       } else if (glossaryId) {
         savedGlossary = await GlossaryService.updateGlossary(glossaryId, {
           name: normalizedName,
@@ -677,7 +660,7 @@ export function GlossaryFormView({
       }
     } catch (error) {
       console.error("Failed to save glossary", error);
-      setErrorMessage(copy.form.saveError);
+      setErrorMessage(describeError(error, copy.form.saveError));
     } finally {
       setIsSaving(false);
     }
@@ -718,16 +701,9 @@ export function GlossaryFormView({
               </nav>
 
               <div className="mt-4">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h1 className="text-[32px] font-bold leading-tight text-[#21175c]">
-                    {mode === "create" ? copy.form.createTitle : copy.form.editTitle}
-                  </h1>
-                  {mode === "edit" && isSessionGlossaryTemplate(glossaryId) ? (
-                    <span className="rounded-full bg-[#eaf1ff] px-2.5 py-1 text-[12px] font-bold text-[#31548a]">
-                      {copy.common.sampleData}
-                    </span>
-                  ) : null}
-                </div>
+                <h1 className="text-[32px] font-bold leading-tight text-[#21175c]">
+                  {mode === "create" ? copy.form.createTitle : copy.form.editTitle}
+                </h1>
                 <p className="mt-1.5 text-[14px] leading-5 text-[#716b79]">
                   {mode === "create" ? copy.form.createDescription : copy.form.editDescription}
                 </p>
@@ -1048,7 +1024,7 @@ export function GlossaryFormView({
 
           {errorMessage ? (
             <p className="mt-4 rounded-[7px] border border-[#f4b4ae] bg-[#fff4f2] px-3 py-2 text-[14px] text-[#b42318]">
-              {errorMessage}
+              <ErrorDetails error={errorMessage} />
             </p>
           ) : null}
 

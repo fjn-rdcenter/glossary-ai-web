@@ -6,7 +6,7 @@ import {useEffect, useMemo, useState} from "react";
 import {GlossaryService} from "@/api";
 import {Skeleton} from "@/components/ui/skeleton";
 import {Link} from "@/i18n/routing";
-import type {GlossaryDetailResponse} from "@/lib/types";
+import type {GlossaryDetailResponse, MyGlossaryPermissionResponse} from "@/lib/types";
 import {
   glossaryCopy,
   resolveGlossaryLocale,
@@ -18,10 +18,10 @@ import {
   GlossaryPagination,
   GlossaryShareDialog,
 } from "../glossary-shared";
-import {
-  getOrCreateSessionGlossaryTemplate,
-  isSessionGlossaryTemplate,
-} from "../glossary-session-template";
+import {DisabledReason} from "@/components/disabled-reason";
+import {ErrorDetails} from "@/components/error-details";
+import {useDescribeError} from "@/hooks/use-describe-error";
+import {uiError, type UiError} from "@/lib/error-message";
 
 const FETCH_SIZE = 100;
 const TERMS_PER_PAGE = 10;
@@ -86,32 +86,31 @@ export function GlossaryDetailView({glossaryId}: {glossaryId: string}) {
   const copy = glossaryCopy[locale];
 
   const [glossary, setGlossary] = useState<GlossaryDetailResponse | null>(null);
+  const [myPermission, setMyPermission] = useState<MyGlossaryPermissionResponse["permission"] | null>(null);
   const [search, setSearch] = useState("");
   const [termPage, setTermPage] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
   const [isShareOpen, setIsShareOpen] = useState(false);
-  const [errorMessage, setErrorMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState<UiError | null>(null);
+  const {describeError} = useDescribeError();
 
   useEffect(() => {
     let isMounted = true;
 
     const loadGlossary = async () => {
       setIsLoading(true);
-      setErrorMessage("");
+      setErrorMessage(null);
+      setMyPermission(null);
 
       try {
-        if (isSessionGlossaryTemplate(glossaryId)) {
-          const sessionGlossary = getOrCreateSessionGlossaryTemplate(locale);
-          if (!sessionGlossary) throw new Error("Session glossary template is unavailable");
-          if (isMounted) setGlossary(sessionGlossary);
-          return;
-        }
-
-        const firstPage = await GlossaryService.getGlossaryById(glossaryId, {
-          page: 1,
-          size: FETCH_SIZE,
-          sort: "source:asc",
-        });
+        const [{permission}, firstPage] = await Promise.all([
+          GlossaryService.getMyPermission(glossaryId),
+          GlossaryService.getGlossaryById(glossaryId, {
+            page: 1,
+            size: FETCH_SIZE,
+            sort: "source:asc",
+          }),
+        ]);
         const pageCount = Math.max(1, firstPage.terms.pages || 1);
         const remainingPages = pageCount > 1
           ? await Promise.all(
@@ -131,6 +130,7 @@ export function GlossaryDetailView({glossaryId}: {glossaryId: string}) {
             ...remainingPages.flatMap((pageResponse) => pageResponse.terms.items || []),
           ];
 
+          setMyPermission(permission);
           setGlossary({
             ...firstPage,
             terms: {
@@ -146,7 +146,7 @@ export function GlossaryDetailView({glossaryId}: {glossaryId: string}) {
         console.error("Failed to load glossary details", error);
         if (isMounted) {
           setGlossary(null);
-          setErrorMessage(copy.detail.loadError);
+          setErrorMessage(describeError(error, copy.detail.loadError));
         }
       } finally {
         if (isMounted) setIsLoading(false);
@@ -158,7 +158,7 @@ export function GlossaryDetailView({glossaryId}: {glossaryId: string}) {
     return () => {
       isMounted = false;
     };
-  }, [copy.detail.loadError, glossaryId, locale]);
+  }, [copy.detail.loadError, glossaryId]);
 
   const filteredTerms = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
@@ -187,13 +187,18 @@ export function GlossaryDetailView({glossaryId}: {glossaryId: string}) {
     if (termPage > totalTermPages) setTermPage(totalTermPages);
   }, [termPage, totalTermPages]);
 
+  // Sharing needs admin or above, editing needs edit or above. A button the user may not use stays visible but disabled.
+  const isOwner = myPermission === "owner";
+  const canShare = isOwner || myPermission === "admin";
+  const canEdit = canShare || myPermission === "edit";
+
   return (
     <GlossaryPageFrame localePath={`dashboard/glossaries/${glossaryId}`} pageType="detail">
       {isLoading ? (
         <GlossaryDetailSkeleton label={copy.detail.loading} />
       ) : errorMessage || !glossary ? (
         <div className="rounded-[8px] border border-[#f4b4ae] bg-[#fff4f2] px-4 py-4 text-[12px] text-[#b42318]">
-          {errorMessage || copy.detail.loadError}
+          <ErrorDetails error={errorMessage ?? uiError(copy.detail.loadError)} />
         </div>
       ) : (
         <section aria-labelledby="glossary-detail-title" className="content-reveal">
@@ -209,34 +214,53 @@ export function GlossaryDetailView({glossaryId}: {glossaryId: string}) {
 
           <div className="mt-4 flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 id="glossary-detail-title" className="break-words text-[30px] font-bold leading-tight text-[#21175c]">
-                  {glossary.name}
-                </h1>
-                {isSessionGlossaryTemplate(glossary) ? (
-                  <span className="rounded-full bg-[#eaf1ff] px-2.5 py-1 text-[11px] font-bold text-[#31548a]">
-                    {copy.common.sampleData}
-                  </span>
-                ) : null}
-              </div>
+              <h1 id="glossary-detail-title" className="break-words text-[30px] font-bold leading-tight text-[#21175c]">
+                {glossary.name}
+              </h1>
             </div>
 
             <div className="flex shrink-0 items-center gap-2 self-end sm:self-auto">
-              <button
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-[7px] border border-[#d8d2e1] bg-white px-4 text-[12px] font-bold text-[#21175c] transition-colors hover:border-[#f06317] hover:text-[#f06317]"
-                onClick={() => setIsShareOpen(true)}
-                type="button"
-              >
-                <Share2 className="size-4" />
-                {copy.detail.share}
-              </button>
-              <Link
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-[7px] bg-[#21175c] px-4 text-[12px] font-bold text-white transition-colors hover:bg-[#f06317]"
-                href={`/dashboard/glossaries/${glossary.id}/edit`}
-              >
-                <Pencil className="size-4" />
-                {copy.detail.edit}
-              </Link>
+              {canShare ? (
+                <button
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-[7px] border border-[#d8d2e1] bg-white px-4 text-[12px] font-bold text-[#21175c] transition-colors hover:border-[#f06317] hover:text-[#f06317]"
+                  onClick={() => setIsShareOpen(true)}
+                  type="button"
+                >
+                  <Share2 className="size-4" />
+                  {copy.detail.share}
+                </button>
+              ) : (
+                <DisabledReason reason={copy.common.noPermission}>
+                  <button
+                    className="inline-flex h-10 items-center justify-center gap-2 rounded-[7px] border border-[#d8d2e1] bg-white px-4 text-[12px] font-bold text-[#21175c] opacity-45"
+                    disabled
+                    type="button"
+                  >
+                    <Share2 className="size-4" />
+                    {copy.detail.share}
+                  </button>
+                </DisabledReason>
+              )}
+              {canEdit ? (
+                <Link
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-[7px] bg-[#21175c] px-4 text-[12px] font-bold text-white transition-colors hover:bg-[#f06317]"
+                  href={`/dashboard/glossaries/${glossary.id}/edit`}
+                >
+                  <Pencil className="size-4" />
+                  {copy.detail.edit}
+                </Link>
+              ) : (
+                <DisabledReason reason={copy.common.noPermission}>
+                  <button
+                    className="inline-flex h-10 items-center justify-center gap-2 rounded-[7px] bg-[#21175c] px-4 text-[12px] font-bold text-white opacity-45"
+                    disabled
+                    type="button"
+                  >
+                    <Pencil className="size-4" />
+                    {copy.detail.edit}
+                  </button>
+                </DisabledReason>
+              )}
             </div>
           </div>
 
@@ -332,6 +356,7 @@ export function GlossaryDetailView({glossaryId}: {glossaryId: string}) {
       )}
 
       <GlossaryShareDialog
+        canRemove={isOwner}
         copy={copy}
         glossary={glossary}
         onOpenChange={setIsShareOpen}

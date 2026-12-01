@@ -13,6 +13,7 @@ import {
   Share2,
   TableProperties,
   Trash2,
+  UserKey,
 } from "lucide-react";
 import {useLocale} from "next-intl";
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
@@ -28,6 +29,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {Checkbox} from "@/components/ui/checkbox";
+import {Tooltip, TooltipContent, TooltipTrigger} from "@/components/ui/tooltip";
 import {Skeleton} from "@/components/ui/skeleton";
 import {Link, useRouter} from "@/i18n/routing";
 import type {GlossaryResponse, PaginatedResponse} from "@/lib/types";
@@ -43,12 +45,10 @@ import {
   GlossaryShareDialog,
 } from "./glossary-shared";
 import {GlossaryGuidedTour} from "./glossary-guided-tour";
-import {
-  clearSessionGlossaryTemplate,
-  deleteSessionGlossaryTemplate,
-  getOrCreateSessionGlossaryTemplate,
-  isSessionGlossaryTemplate,
-} from "./glossary-session-template";
+import {ErrorDetails} from "@/components/error-details";
+import {HighlightedText} from "@/components/highlighted-text";
+import {useDescribeError} from "@/hooks/use-describe-error";
+import type {UiError} from "@/lib/error-message";
 
 type GlossaryTab = "mine" | "public" | "shared";
 
@@ -65,6 +65,7 @@ type GlossaryPageParams = {
 };
 
 const DEFAULT_PAGE_SIZE = 8;
+const TOUR_DEMO_GLOSSARY_ID = "__glossary-tour-demo__";
 
 function getPageSizeForViewport(width: number) {
   if (width >= 1440) return 8;
@@ -121,6 +122,9 @@ export function GlossaryListView() {
   const [activeTab, setActiveTab] = useState<GlossaryTab>("mine");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+  // The tab and search the cards on screen answer. They trail the selected ones while the next results are loading.
+  const [itemsTab, setItemsTab] = useState<GlossaryTab | null>(null);
+  const [itemsSearch, setItemsSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [isPageSizeReady, setIsPageSizeReady] = useState(false);
@@ -134,10 +138,11 @@ export function GlossaryListView() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
-  const [errorMessage, setErrorMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState<UiError | null>(null);
+  const {describeError} = useDescribeError();
   const [feedbackMessage, setFeedbackMessage] = useState("");
   const [shareGlossary, setShareGlossary] = useState<GlossaryResponse | null>(null);
-  const [sessionTemplate, setSessionTemplate] = useState<GlossaryResponse | null>(null);
+  const [isTourActive, setIsTourActive] = useState(false);
   const glossaryCacheRef = useRef<Map<string, GlossaryPageCacheEntry>>(new Map());
   const glossaryRequestIdRef = useRef(0);
   const [showInitialSkeleton, setShowInitialSkeleton] = useState(false);
@@ -190,12 +195,14 @@ export function GlossaryListView() {
 
     if (cachedPage) {
       setItems(cachedPage.items);
+      setItemsTab(activeTab);
+      setItemsSearch(debouncedSearch);
       setTotal(cachedPage.total);
       setTotalPages(cachedPage.totalPages);
     }
 
     setIsLoading(true);
-    setErrorMessage("");
+    setErrorMessage(null);
     setFeedbackMessage("");
 
     try {
@@ -221,32 +228,16 @@ export function GlossaryListView() {
       }
 
       setItems(entry.items);
+      setItemsTab(activeTab);
+      setItemsSearch(debouncedSearch);
       setTotal(entry.total);
       setTotalPages(pages);
       setSelectedIds(new Set());
-
-      if (page < pages) {
-        const nextPage = page + 1;
-        const nextCacheKey = getGlossaryCacheKey(activeTab, debouncedSearch, nextPage, pageSize);
-
-        if (!glossaryCacheRef.current.has(nextCacheKey)) {
-          void fetchGlossaryPage(activeTab, {...params, page: nextPage})
-            .then((nextResponse) => {
-              if (requestId !== glossaryRequestIdRef.current) return;
-              setGlossaryCacheEntry(glossaryCacheRef.current, nextCacheKey, {
-                items: nextResponse.items || [],
-                total: nextResponse.total || 0,
-                totalPages: Math.max(1, nextResponse.pages || 1),
-              });
-            })
-            .catch(() => undefined);
-        }
-      }
     } catch (error) {
       if (requestId !== glossaryRequestIdRef.current) return;
       console.error("Failed to load glossaries", error);
       setSelectedIds(new Set());
-      setErrorMessage(copy.list.loadError);
+      setErrorMessage(describeError(error, copy.list.loadError));
     } finally {
       if (requestId === glossaryRequestIdRef.current) setIsLoading(false);
     }
@@ -256,33 +247,31 @@ export function GlossaryListView() {
     void loadGlossaries();
   }, [loadGlossaries]);
 
-  const showGlossaryTourTemplate =
+  const hasNoOwnGlossaries =
     activeTab === "mine" &&
-    page === 1 &&
+    itemsTab === "mine" &&
+    itemsSearch === "" &&
     total === 0 &&
     items.length === 0 &&
-    debouncedSearch === "" &&
-    search.trim() === "" &&
     !errorMessage;
+  // The guided tour points at a card. A user without one gets an example for as long as the tour lasts.
+  const showTourDemo = isTourActive && hasNoOwnGlossaries;
+  const tourDemoGlossary = useMemo<GlossaryResponse>(() => {
+    const now = new Date().toISOString();
 
-  useEffect(() => {
-    if (!showGlossaryTourTemplate) {
-      setSessionTemplate(null);
-      return;
-    }
-
-    setSessionTemplate(getOrCreateSessionGlossaryTemplate(locale));
-  }, [locale, showGlossaryTourTemplate]);
-
-  useEffect(() => {
-    if (activeTab !== "mine" || total === 0) return;
-    clearSessionGlossaryTemplate();
-    setSessionTemplate(null);
-  }, [activeTab, total]);
-
-  const visibleGlossaryItems = showGlossaryTourTemplate && sessionTemplate ? [sessionTemplate] : items;
-  const allVisibleSelected =
-    visibleGlossaryItems.length > 0 && visibleGlossaryItems.every((item) => selectedIds.has(item.id));
+    return {
+      id: TOUR_DEMO_GLOSSARY_ID,
+      name: copy.list.demoName,
+      description: copy.list.demoDescription,
+      sourceLanguage: "ja",
+      targetLanguage: "vn",
+      termCount: 12,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }, [copy]);
+  const visibleGlossaryItems = showTourDemo ? [tourDemoGlossary] : items;
+  const allVisibleSelected = items.length > 0 && items.every((item) => selectedIds.has(item.id));
   const selectedCount = selectedIds.size;
   const skeletonCount = Math.max(1, pageSize / 2);
 
@@ -296,6 +285,22 @@ export function GlossaryListView() {
     [copy],
   );
 
+  const selectTab = (tab: GlossaryTab) => {
+    setActiveTab(tab);
+    setPage(1);
+    setSelectedIds(new Set());
+  };
+
+  const handleTourActiveChange = (active: boolean) => {
+    setIsTourActive(active);
+    if (!active) return;
+
+    // The card steps point at the unfiltered list of the user's own glossaries.
+    selectTab("mine");
+    setSearch("");
+    setDebouncedSearch("");
+  };
+
   const toggleSelected = (id: string, selected: boolean) => {
     setSelectedIds((current) => {
       const next = new Set(current);
@@ -308,7 +313,7 @@ export function GlossaryListView() {
   const toggleAllVisible = (selected: boolean) => {
     setSelectedIds((current) => {
       const next = new Set(current);
-      visibleGlossaryItems.forEach((item) => {
+      items.forEach((item) => {
         if (selected) next.add(item.id);
         else next.delete(item.id);
       });
@@ -320,21 +325,10 @@ export function GlossaryListView() {
     if (activeTab !== "mine" || selectedIds.size === 0 || isDeleting) return;
 
     setIsDeleting(true);
-    setErrorMessage("");
+    setErrorMessage(null);
 
     try {
-      const ids = Array.from(selectedIds);
-      const backendIds = ids.filter((id) => !isSessionGlossaryTemplate(id));
-      await Promise.all(backendIds.map((id) => GlossaryService.deleteGlossary(id)));
-
-      if (backendIds.length > 0) {
-        clearSessionGlossaryTemplate();
-      }
-
-      if (ids.some(isSessionGlossaryTemplate)) {
-        deleteSessionGlossaryTemplate();
-        setSessionTemplate(null);
-      }
+      await Promise.all(Array.from(selectedIds, (id) => GlossaryService.deleteGlossary(id)));
 
       setIsDeleteOpen(false);
       setSelectedIds(new Set());
@@ -343,7 +337,7 @@ export function GlossaryListView() {
       setRefreshVersion((version) => version + 1);
     } catch (error) {
       console.error("Failed to delete selected glossaries", error);
-      setErrorMessage(copy.list.deleteError);
+      setErrorMessage(describeError(error, copy.list.deleteError));
     } finally {
       setIsDeleting(false);
     }
@@ -353,7 +347,7 @@ export function GlossaryListView() {
     if (busyId) return;
 
     setBusyId(glossary.id);
-    setErrorMessage("");
+    setErrorMessage(null);
     setFeedbackMessage("");
 
     try {
@@ -364,7 +358,7 @@ export function GlossaryListView() {
       setFeedbackMessage(copy.list.cloneSuccess);
     } catch (error) {
       console.error("Failed to clone glossary", error);
-      setErrorMessage(copy.list.cloneError);
+      setErrorMessage(describeError(error, copy.list.cloneError));
     } finally {
       setBusyId(null);
     }
@@ -390,11 +384,7 @@ export function GlossaryListView() {
                     activeTab === tab.key ? "bg-white text-[#21175c] shadow-sm" : "text-[#716b79] hover:text-[#21175c]"
                   )}
                   key={tab.key}
-                  onClick={() => {
-                    setActiveTab(tab.key);
-                    setPage(1);
-                    setSelectedIds(new Set());
-                  }}
+                  onClick={() => selectTab(tab.key)}
                   type="button"
                 >
                   {tab.label}
@@ -470,7 +460,7 @@ export function GlossaryListView() {
 
           {errorMessage ? (
             <p className="mt-3 rounded-[7px] border border-[#f4b4ae] bg-[#fff4f2] px-3 py-2 text-[12px] text-[#b42318]">
-              {errorMessage}
+              <ErrorDetails error={errorMessage} />
             </p>
           ) : null}
 
@@ -522,13 +512,40 @@ export function GlossaryListView() {
                 <div aria-hidden="true" className="min-h-[310px]" />
               )
             ) : visibleGlossaryItems.length === 0 ? (
-              <div className="content-reveal flex min-h-[520px] items-center justify-center rounded-[8px] border border-dashed border-[#d7d0e1] bg-white/55 px-6 text-center text-[13px] text-[#716b79]">
-                {copy.list.empty}
+              <div className="content-reveal flex min-h-[520px] flex-col items-center justify-center rounded-[8px] border border-dashed border-[#d7d0e1] bg-white/55 px-6 text-center text-[13px] text-[#716b79]">
+                {hasNoOwnGlossaries ? (
+                  <>
+                    <NotebookTabs aria-hidden="true" className="size-10 text-[#31548a]" />
+                    <h2 className="mt-4 text-[18px] font-bold text-[#21175c]">{copy.list.noOwnTitle}</h2>
+                    <p className="mt-1.5 max-w-[440px] leading-5">{copy.list.noOwnDescription}</p>
+                    <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                      <Link
+                        className="inline-flex h-11 items-center justify-center gap-2 rounded-[7px] bg-[#21175c] px-4 font-bold text-white shadow-sm transition-colors hover:bg-[#f06317]"
+                        href="/dashboard/glossaries/new"
+                      >
+                        <Plus aria-hidden="true" className="size-4" />
+                        {copy.list.createFirst}
+                      </Link>
+                      <button
+                        className="inline-flex h-11 items-center justify-center rounded-[7px] border border-[#d8d2e1] bg-white px-4 font-bold text-[#21175c] transition-colors hover:border-[#f06317] hover:text-[#f06317]"
+                        onClick={() => selectTab("public")}
+                        type="button"
+                      >
+                        {copy.list.browsePublic}
+                      </button>
+                    </div>
+                  </>
+                ) : !errorMessage && itemsSearch === "" && itemsTab === "public" ? (
+                  copy.list.emptyPublic
+                ) : !errorMessage && itemsSearch === "" && itemsTab === "shared" ? (
+                  copy.list.emptyShared
+                ) : (
+                  copy.list.empty
+                )}
               </div>
             ) : (
               <div className={"glossary-reference-grid transition-opacity duration-200 " + (isLoading ? "pointer-events-none opacity-60" : "")}>
                 {visibleGlossaryItems.map((glossary, glossaryIndex) => {
-                  const isTemplate = isSessionGlossaryTemplate(glossary);
                   const isSelected = selectedIds.has(glossary.id);
                   const isTourItem = activeTab === "mine" && glossaryIndex === 0;
                   const createdAt = glossary.createdAt || glossary.updatedAt;
@@ -537,8 +554,10 @@ export function GlossaryListView() {
                     <article
                       aria-label={glossary.name}
                       aria-selected={isSelected}
-                      className={"glossary-reference-card glossary-reference-reveal group cursor-pointer focus-visible:outline-none " + (isSelected ? "is-selected" : "")}
+                      className={"glossary-reference-card glossary-reference-reveal group cursor-pointer focus-visible:outline-none " + (isSelected ? "is-selected " : "") + (showTourDemo ? "is-tour-demo" : "")}
                       data-glossary-list-tour={isTourItem ? "item" : undefined}
+                      // The example is only there to be pointed at: it cannot be clicked or focused.
+                      inert={showTourDemo}
                       key={glossary.id}
                       onClick={(event) => {
                         if ((event.target as HTMLElement).closest("a, button, input, [role='checkbox']")) return;
@@ -561,7 +580,7 @@ export function GlossaryListView() {
                       <div className="glossary-lazy-content relative z-[5] flex h-full min-w-0 flex-col px-5 pb-4 pt-6">
                         <div className="flex min-w-0 items-start justify-between gap-3 pl-7">
                           <h2 className="line-clamp-2 min-w-0 text-[18px] font-bold leading-[1.35] text-[#142147]" title={glossary.name}>
-                            {glossary.name}
+                            <HighlightedText search={itemsSearch} text={glossary.name} />
                           </h2>
                           <Checkbox
                             aria-label={glossary.name}
@@ -571,8 +590,22 @@ export function GlossaryListView() {
                           />
                         </div>
 
-                        <p className="mt-2 line-clamp-2 min-h-[38px] text-[12px] leading-[19px] text-[#5f687c]">
-                          {isTemplate ? <span className="mr-1.5 rounded-full bg-[#eaf1ff] px-2 py-0.5 font-bold text-[#31548a]">{copy.common.sampleData}</span> : null}
+                        {showTourDemo ? (
+                          <p className="mt-1 pl-7 text-[11px] leading-[18px]">
+                            <span className="inline-block rounded-full bg-[#eaf1ff] px-2 font-bold text-[#31548a]">{copy.list.demoBadge}</span>
+                          </p>
+                        ) : glossary.ownerName ? (
+                          <p
+                            className="mt-1 flex min-w-0 items-center gap-1 pl-7 text-[12px] leading-[18px] text-[#55617a]"
+                            title={`${copy.common.ownerLabel}: ${glossary.ownerName}`}
+                          >
+                            <UserKey aria-hidden="true" className="size-3.5 shrink-0 text-[#31548a]" />
+                            <span className="sr-only relative top-px">{copy.common.ownerLabel}: </span>
+                            <span className="truncate relative top-px">{glossary.ownerName}</span>
+                          </p>
+                        ) : null}
+
+                        <p className="mt-2 line-clamp-2 min-h-[38px] text-[12px] leading-[19px] text-[#5f687c] italic">
                           {glossary.description || copy.common.noDescription}
                         </p>
 
@@ -597,8 +630,8 @@ export function GlossaryListView() {
                             </time>
                           </div>
 
-                          <div className="mt-4">
-                            <div className="glossary-reference-language-tag inline-flex max-w-full text-[11px]">
+                          <div className="mt-4 flex min-w-0 items-center justify-between gap-2">
+                            <div className="glossary-reference-language-tag inline-flex min-w-0 max-w-full text-[11px]">
                               <GlossaryLanguagePair
                                 compact
                                 locale={locale}
@@ -606,6 +639,12 @@ export function GlossaryListView() {
                                 targetLanguage={glossary.targetLanguage}
                               />
                             </div>
+                            {itemsSearch && glossary.matchedTermCount ? (
+                              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#ffe08a] px-2.5 py-1 text-[11px] font-bold text-[#142147]">
+                                <Search aria-hidden="true" className="size-3" />
+                                {copy.list.matchedTerms.replace("{count}", new Intl.NumberFormat(locale).format(glossary.matchedTermCount))}
+                              </span>
+                            ) : null}
                           </div>
                         </div>
 
@@ -646,17 +685,24 @@ export function GlossaryListView() {
                               </button>
                             </>
                           ) : (
-                            <button
-                              aria-label={copy.list.clone}
-                              className="glossary-reference-action disabled:cursor-wait disabled:opacity-50"
-                              disabled={Boolean(busyId)}
-                              onClick={() => void handleClone(glossary)}
-                              title={copy.list.clone}
-                              type="button"
-                            >
-                              {busyId === glossary.id ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : <Copy aria-hidden="true" className="size-4" />}
-                              <span className="truncate">{copy.list.clone}</span>
-                            </button>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <button
+                                  aria-label={copy.list.clone}
+                                  className="glossary-reference-action disabled:cursor-wait disabled:opacity-50"
+                                  disabled={Boolean(busyId)}
+                                  onClick={() => void handleClone(glossary)}
+                                  type="button"
+                                >
+                                  {busyId === glossary.id ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : <Copy aria-hidden="true" className="size-4" />}
+                                  <span className="truncate">{copy.list.clone}</span>
+                                </button>
+                              </TooltipTrigger>
+                              {/* Portalled, but React still bubbles its clicks to the card, which would open the glossary. */}
+                              <TooltipContent className="max-w-[260px]" onClick={(event) => event.stopPropagation()} sideOffset={6}>
+                                {copy.list.cloneHint}
+                              </TooltipContent>
+                            </Tooltip>
                           )}
                         </div>
                       </div>
@@ -705,7 +751,7 @@ export function GlossaryListView() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <GlossaryGuidedTour locale={locale} phase="list" />
+      <GlossaryGuidedTour locale={locale} onActiveChange={handleTourActiveChange} phase="list" />
     </GlossaryPageFrame>
   );
 }
