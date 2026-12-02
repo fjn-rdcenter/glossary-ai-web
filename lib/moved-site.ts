@@ -47,7 +47,7 @@ function isListedHost(hostname: string, hostList: string): boolean {
     const rule = parseHostRule(entry);
     if (!rule) {
       console.warn(
-        `NEXT_PUBLIC_REDIRECT_HOSTS: ignored "${entry}". Use an IP address, a range such as 10.1.0.0/16, ` +
+        `GLOSSARYAI_WEBAPP_REDIRECT_HOSTS: ignored "${entry}". Use an IP address, a range such as 10.1.0.0/16, ` +
           "or a host name, without http:// or a port.",
       );
     }
@@ -77,7 +77,7 @@ export function getMovedSiteUrl(
 
   const target = parseSiteUrl(newSiteUrl.trim());
   if (!target) {
-    console.warn(`NEXT_PUBLIC_NEW_SITE_URL is not a web address, so the moved-site notice is off: ${newSiteUrl}`);
+    console.warn(`GLOSSARYAI_WEBAPP_NEW_SITE_URL is not a web address, so the moved-site notice is off: ${newSiteUrl}`);
     return null;
   }
   if (current.hostname === target.hostname) return null;

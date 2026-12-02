@@ -3,13 +3,14 @@
  * Central configuration for API endpoints and settings
  */
 
-export const USE_LEGACY_EXTRACTION_MEDIA = process.env.NEXT_PUBLIC_USE_LEGACY_EXTRACTION_MEDIA !== "false";
+export const USE_LEGACY_EXTRACTION_MEDIA = process.env.GLOSSARYAI_WEBAPP_USE_LEGACY_EXTRACTION_MEDIA !== "false";
 
-export const MEDIA_BASE_URL = process.env.MEDIA_BASE_URL || "http://172.16.6.10:28888";
-export const MEDIA_STORAGE = process.env.MEDIA_STORAGE || "http://172.16.6.10:28888/GlossaryAI";
+export const MEDIA_BASE_URL = process.env.GLOSSARYAI_WEBAPP_MEDIA_BASE_URL || "http://172.16.6.10:28888";
+// Read by the server at run time; the other settings here are written into the bundle (next.config.mjs).
+export const MEDIA_STORAGE = process.env.GLOSSARYAI_WEBAPP_MEDIA_STORAGE || "http://172.16.6.10:28888/GlossaryAI";
 
 export const getApiBaseUrl = (): string => {
-  const envUrl = process.env.API_BASE_URL;
+  const envUrl = process.env.GLOSSARYAI_WEBAPP_API_BASE_URL;
 
   if (envUrl) return envUrl;
 

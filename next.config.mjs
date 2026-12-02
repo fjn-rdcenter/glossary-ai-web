@@ -10,6 +10,15 @@ const withNextIntl = createNextIntlPlugin(
 );
 // Empty, or a prefix such as "/app". Next.js rejects "/".
 const basePath = "";
+// Written into the bundle at build time, so the browser sees them too. GLOSSARYAI_WEBAPP_MEDIA_STORAGE is not here:
+// the server reads it at run time.
+const bundledEnvKeys = [
+  "GLOSSARYAI_WEBAPP_API_BASE_URL",
+  "GLOSSARYAI_WEBAPP_NEW_SITE_URL",
+  "GLOSSARYAI_WEBAPP_REDIRECT_HOSTS",
+  "GLOSSARYAI_WEBAPP_USE_LEGACY_EXTRACTION_MEDIA",
+  "GLOSSARYAI_WEBAPP_MEDIA_BASE_URL",
+];
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -37,7 +46,7 @@ const nextConfig = {
     ]
   },
   env: {
-    API_BASE_URL: process.env.API_BASE_URL,
+    ...Object.fromEntries(bundledEnvKeys.map((key) => [key, process.env[key] ?? ""])),
     NEXT_PUBLIC_BASE_PATH: basePath,
   },  
   webpack(config) {

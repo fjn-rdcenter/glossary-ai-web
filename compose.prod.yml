@@ -1,0 +1,9 @@
+# Prod, on top of compose.yml. Ports are fixed per environment: prod 13000, staging 23000 (compose.staging.yml).
+
+services:
+  web:
+    image: glossary-ai-web-prod:${GLOSSARYAI_WEBAPP_TAG_VERSION:?Set GLOSSARYAI_WEBAPP_TAG_VERSION in .env}
+    ports:
+      # nginx runs in Docker on the same host and calls this port on the host's LAN address, which 127.0.0.1 would
+      # shut out. Docker writes its own iptables rules, so ufw does not filter it.
+      - "${GLOSSARYAI_WEBAPP_BIND:-0.0.0.0}:13000:3000"

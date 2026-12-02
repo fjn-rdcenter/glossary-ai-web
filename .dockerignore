@@ -4,3 +4,14 @@ node_modules
 .git
 npm-debug.log*
 yarn-error.log*
+
+# build_release.sh passes the build values from .env as build args. A .env in the context would also be copied into
+# the image by the standalone output, proxy included.
+.env
+.env.*
+
+deploy/
+compose*.yml
+Dockerfile
+.dockerignore
+*.tsbuildinfo

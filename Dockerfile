@@ -1,51 +1,47 @@
-ARG GLOSSARYAI_WEBAPP_BUILD_VARIANT=build_without_proxy
+# Built by deploy/build_release.sh <environment> <tag> (deploy/README.md), which passes the build args below.
 
-# ==========================================
-# VARIANT 1: BUILD WITHOUT PROXY
-# ==========================================
-FROM node:20.12.2-alpine3.19 AS build_without_proxy
+FROM node:20.12.2-alpine3.19 AS builder
 
-RUN npm install --global corepack@0.31.0 && corepack enable
+# The company proxy, which also intercepts TLS. Empty: no proxy.
+ARG GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING=
 
-ONBUILD WORKDIR /app
-ONBUILD COPY package.json yarn.lock .yarnrc.yml ./
-ONBUILD RUN yarn install --immutable
-ONBUILD COPY . .
-
-ONBUILD ENV NEXT_TELEMETRY_DISABLED=1
-ONBUILD RUN yarn build
-
-# ==========================================
-# VARIANT 2: BUILD WITH PROXY
-# ==========================================
-
-FROM node:20.12.2-alpine3.19 AS build_with_proxy
-
-ARG GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING
-
-RUN npm config set proxy "${GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING}" \
-    && npm config set https-proxy "${GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING}" \
-    && npm config set strict-ssl false \
+RUN if [ -n "$GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING" ]; then \
+        npm config set proxy "$GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING" \
+        && npm config set https-proxy "$GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING" \
+        && npm config set strict-ssl false; \
+    fi \
     && npm install --global corepack@0.31.0 \
     && corepack enable
 
-ONBUILD WORKDIR /app
-ONBUILD COPY package.json yarn.lock .yarnrc.yml ./
+WORKDIR /app
+COPY package.json yarn.lock .yarnrc.yml ./
 
-ONBUILD RUN NODE_TLS_REJECT_UNAUTHORIZED=0 HTTP_PROXY="${GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING}" HTTPS_PROXY="${GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING}" yarn config set httpProxy "${GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING}" >/dev/null
-ONBUILD RUN yarn config set httpsProxy "${GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING}" >/dev/null
-ONBUILD RUN yarn config set enableStrictSsl false
-ONBUILD RUN yarn config set httpRetry 8
-ONBUILD RUN yarn config set httpTimeout 120000
-ONBUILD RUN yarn config set networkConcurrency 8
-ONBUILD RUN yarn install --immutable
+# The first yarn call downloads Yarn itself through corepack, which takes the proxy from the environment only.
+RUN if [ -n "$GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING" ]; then \
+        NODE_TLS_REJECT_UNAUTHORIZED=0 \
+        HTTP_PROXY="$GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING" \
+        HTTPS_PROXY="$GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING" \
+            yarn config set httpProxy "$GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING" >/dev/null \
+        && yarn config set httpsProxy "$GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING" >/dev/null \
+        && yarn config set enableStrictSsl false \
+        && yarn config set httpRetry 5 \
+        && yarn config set httpTimeout 120000 \
+        && yarn config set networkConcurrency 8; \
+    fi \
+    && yarn install --immutable
 
-ONBUILD COPY . .
+COPY . .
 
-ONBUILD ENV NEXT_TELEMETRY_DISABLED=1
-ONBUILD RUN yarn build
+# One environment's values, from the build machine's .env. Next.js writes them into the bundle (bundledEnvKeys in
+# next.config.mjs), so the image serves that environment only.
+ARG GLOSSARYAI_WEBAPP_API_BASE_URL
+ARG GLOSSARYAI_WEBAPP_NEW_SITE_URL
+ARG GLOSSARYAI_WEBAPP_REDIRECT_HOSTS
+ARG GLOSSARYAI_WEBAPP_USE_LEGACY_EXTRACTION_MEDIA
+ARG GLOSSARYAI_WEBAPP_MEDIA_BASE_URL
 
-FROM ${GLOSSARYAI_WEBAPP_BUILD_VARIANT} AS source_stage
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN yarn build
 
 FROM node:20.12.2-alpine3.19 AS runner
 
@@ -58,7 +54,7 @@ ENV NODE_ENV=production \
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs
 
-COPY --from=source_stage --chown=nextjs:nodejs /app/.next/standalone ./
+COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 
 USER nextjs
 
