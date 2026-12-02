@@ -1,0 +1,9 @@
+# Staging, on top of compose.yml. Ports are fixed per environment: staging 23000, prod 13000 (compose.prod.yml).
+
+services:
+  web:
+    image: glossary-ai-web-staging:${GLOSSARYAI_WEBAPP_TAG_VERSION:?Set GLOSSARYAI_WEBAPP_TAG_VERSION in .env}
+    ports:
+      # Browsers open this port directly. Docker writes its own iptables rules, so ufw does not filter it: set
+      # GLOSSARYAI_WEBAPP_BIND=127.0.0.1 to keep it off the network.
+      - "${GLOSSARYAI_WEBAPP_BIND:-0.0.0.0}:23000:3000"

@@ -1,0 +1,43 @@
+# The web app on a server. Always used with the file of one environment:
+#
+#   staging   compose.yml:compose.staging.yml
+#   prod      compose.yml:compose.prod.yml
+#
+# Put that list in .env as COMPOSE_FILE, and plain `docker compose ...` uses it.
+#
+# .env has the keys of .env.example. The container does not get the whole file: `environment` below hands it the
+# runtime settings. The build values do nothing here: Next.js wrote them into the bundle at build time.
+#
+# The environment's file names the image and publishes the port, so an image runs only with its own environment's
+# port.
+
+services:
+  web:
+    container_name: ${COMPOSE_PROJECT_NAME}-web
+    environment:
+      HOSTNAME: 0.0.0.0
+      PORT: 3000
+      # The filer folder of the guided tour's media, fetched through the API's media endpoint: a path such as
+      # GlossaryAI, or a filer URL. Empty: the default in api/config.ts.
+      GLOSSARYAI_WEBAPP_MEDIA_STORAGE: ${GLOSSARYAI_WEBAPP_MEDIA_STORAGE:-}
+    healthcheck:
+      # Any answer below 500 means the server is up. "/" lies outside a basePath and gets 404, which counts.
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('http').get('http://127.0.0.1:3000/', r => process.exit(r.statusCode < 500 ? 0 : 1))
+          .on('error', () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    # Images are built on the build machine and arrive with `docker load`. A missing image is an error, never a pull or
+    # a build.
+    pull_policy: never
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"

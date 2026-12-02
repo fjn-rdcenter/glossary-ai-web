@@ -64,8 +64,8 @@ function MovedSiteNotice({targetUrl}: {targetUrl: string}) {
 }
 
 /**
- * Shows a "we have moved" notice, then redirects to `NEXT_PUBLIC_NEW_SITE_URL`, when the app is opened at a host
- * listed in `NEXT_PUBLIC_REDIRECT_HOSTS`. Otherwise, or with either variable empty, it only renders `children`.
+ * Shows a "we have moved" notice, then redirects to `GLOSSARYAI_WEBAPP_NEW_SITE_URL`, when the app is opened at a
+ * host listed in `GLOSSARYAI_WEBAPP_REDIRECT_HOSTS`. Otherwise, or with either variable empty, it only renders `children`.
  * Both are read at build time.
  */
 export function MovedSiteGate({children}: {children: ReactNode}) {
@@ -76,10 +76,10 @@ export function MovedSiteGate({children}: {children: ReactNode}) {
     setTargetUrl(
       getMovedSiteUrl(
         window.location,
-        // Written out in full: Next.js only inlines `process.env.NEXT_PUBLIC_*` references it can see.
+        // Written out in full: Next.js only inlines `process.env.*` references it can see.
         {
-          newSiteUrl: process.env.NEXT_PUBLIC_NEW_SITE_URL,
-          redirectHosts: process.env.NEXT_PUBLIC_REDIRECT_HOSTS,
+          newSiteUrl: process.env.GLOSSARYAI_WEBAPP_NEW_SITE_URL,
+          redirectHosts: process.env.GLOSSARYAI_WEBAPP_REDIRECT_HOSTS,
         },
         process.env.NEXT_PUBLIC_BASE_PATH ?? "",
       ),
