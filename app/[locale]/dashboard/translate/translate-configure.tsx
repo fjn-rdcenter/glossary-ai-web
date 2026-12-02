@@ -56,6 +56,7 @@ import {Skeleton} from "@/components/ui/skeleton";
 import {Switch} from "@/components/ui/switch";
 import {SUPPORTED_LANGUAGES, type SupportedLanguageCode} from "@/lib/constants";
 import {usePendingUploadStore} from "@/lib/pending-upload-store";
+import {failureGroup, reportOfFailure} from "@/lib/support-report";
 import {getTranslatedFileName} from "@/lib/translation-file-name";
 import type {GlossaryResponse, SourceDocumentResponse, StatusEnum} from "@/lib/types";
 import {formatBytes} from "@/lib/utils";
@@ -68,6 +69,7 @@ import {
 import {TranslateGuidedTour} from "./translate-guided-tour";
 import {TranslationPreviewDialog} from "./translation-preview-dialog";
 import {ErrorDetails} from "@/components/error-details";
+import {ReportButton} from "@/components/support/report-button";
 import {useDescribeError} from "@/hooks/use-describe-error";
 import type {ErrorParams} from "@/lib/api-error";
 import {uiError, type UiError} from "@/lib/error-message";
@@ -787,6 +789,18 @@ const workflowCopy: Record<TranslateLocale, WorkflowCopy> = {
   },
 };
 
+const RUN_BUTTON = "inline-flex h-9 items-center justify-center gap-1.5 rounded-[6px] font-bold transition-colors disabled:cursor-wait disabled:opacity-55 ";
+const RUN_PRIMARY_BUTTON = RUN_BUTTON + "bg-[#21175c] px-3.5 text-white hover:bg-[#f06317] ";
+const RUN_OUTLINE_BUTTON = RUN_BUTTON + "border border-[#21175c] bg-white px-3 text-[#21175c] hover:border-[#f06317] hover:text-[#d84f00] ";
+
+/** Which buttons a failed run gets, and which of them is the main one. */
+function failedRunActions(run: TranslationRunState | undefined) {
+  const group = failureGroup(run?.failure?.code);
+  const report = run ? reportOfFailure(run) : null;
+
+  return {canRetry: group !== "unreadable", isReportMain: report !== null && (group === "system" || group === "unreadable"), report};
+}
+
 const TERMINAL_TRANSLATION_STATUSES = new Set<TranslationRunStatus>(["completed", "failed", "cancelled"]);
 
 function clampProgress(progress: number | undefined) {
@@ -1146,7 +1160,9 @@ export function TranslateConfigure() {
   const [glossaryNotice, setGlossaryNotice] = useState<UiError | null>(null);
   const {describeError, describeFailureReason} = useDescribeError();
   const jobFailure = (job: {status: string; errorCode?: string | null; errorParams?: ErrorParams | null}) =>
-    job.status === "failed" ? uiError(describeFailureReason(job.errorCode, job.errorParams)) : undefined;
+    job.status === "failed"
+      ? {...uiError(describeFailureReason(job.errorCode, job.errorParams)), code: job.errorCode ?? "TRANSLATION_FAILED"}
+      : undefined;
   const [reloadGlossaries, setReloadGlossaries] = useState(0);
   const [isSuggesting, setIsSuggesting] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -1207,12 +1223,13 @@ export function TranslateConfigure() {
   const completedRunsCount = pendingFiles.filter((file) => translationRuns[file.id]?.status === "completed").length;
   const retryableFileIds = pendingFiles
     .filter((file) => {
-      const status = translationRuns[file.id]?.status;
-      return status === "failed" || status === "cancelled";
+      const run = translationRuns[file.id];
+      return run?.status === "cancelled" || (run?.status === "failed" && failedRunActions(run).canRetry);
     })
     .map((file) => file.id);
   const detailsFile = pendingFiles.find((file) => file.id === detailsFileId) ?? null;
   const detailsRun = detailsFileId ? translationRuns[detailsFileId] : undefined;
+  const detailsActions = failedRunActions(detailsRun);
 
   const updateActiveFileConfig = useCallback(
     (updater: (currentConfig: FileTranslationConfig) => FileTranslationConfig) => {
@@ -2090,6 +2107,7 @@ export function TranslateConfigure() {
             ? "bg-[#f0eef3] text-[#716b79]"
             : "bg-[#fff1e8] text-[#dc570e]";
     const downloadAction = pendingFile.id + ":download";
+    const failedActions = failedRunActions(run);
 
     return (
       <article
@@ -2150,6 +2168,14 @@ export function TranslateConfigure() {
 
             {status === "completed" && !showSelection ? (
               <>
+                {run.jobId ? (
+                  <ReportButton
+                    className={RUN_OUTLINE_BUTTON + "text-[9px]"}
+                    iconClassName="size-3.5"
+                    report={{jobId: run.jobId}}
+                    subject={pendingFile.metadata.name}
+                  />
+                ) : null}
                 {usesTranslationPipeline(pendingFile.metadata.name) ? (
                   <button
                     aria-haspopup="dialog"
@@ -2184,14 +2210,24 @@ export function TranslateConfigure() {
                   <Info aria-hidden="true" className="size-3.5" />
                   {workflow.viewDetails}
                 </button>
-                <button
-                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[6px] bg-[#21175c] px-3.5 text-[9px] font-bold text-white transition-colors hover:bg-[#f06317]"
-                  onClick={() => retryTranslation(pendingFile.id)}
-                  type="button"
-                >
-                  <RefreshCw aria-hidden="true" className="size-3.5" />
-                  {workflow.retry}
-                </button>
+                {failedActions.report ? (
+                  <ReportButton
+                    className={(failedActions.isReportMain ? RUN_PRIMARY_BUTTON : RUN_OUTLINE_BUTTON) + "text-[9px]"}
+                    iconClassName="size-3.5"
+                    report={failedActions.report}
+                    subject={pendingFile.metadata.name}
+                  />
+                ) : null}
+                {failedActions.canRetry ? (
+                  <button
+                    className={(failedActions.isReportMain ? RUN_OUTLINE_BUTTON : RUN_PRIMARY_BUTTON) + "text-[9px]"}
+                    onClick={() => retryTranslation(pendingFile.id)}
+                    type="button"
+                  >
+                    <RefreshCw aria-hidden="true" className="size-3.5" />
+                    {workflow.retry}
+                  </button>
+                ) : null}
               </>
             ) : null}
 
@@ -3113,9 +3149,17 @@ export function TranslateConfigure() {
             >
               {workflow.close}
             </button>
-            {detailsFile ? (
+            {detailsFile && detailsActions.report?.jobId ? (
+              <ReportButton
+                className={(detailsActions.isReportMain ? RUN_PRIMARY_BUTTON : RUN_OUTLINE_BUTTON) + "text-[10px]"}
+                iconClassName="size-3.5"
+                onNavigate={() => setDetailsFileId(null)}
+                report={detailsActions.report}
+              />
+            ) : null}
+            {detailsFile && detailsActions.canRetry ? (
               <button
-                className="inline-flex h-9 items-center justify-center gap-2 rounded-[6px] bg-[#21175c] px-4 text-[10px] font-bold text-white transition-colors hover:bg-[#f06317]"
+                className={(detailsActions.isReportMain && detailsActions.report?.jobId ? RUN_OUTLINE_BUTTON : RUN_PRIMARY_BUTTON) + "text-[10px]"}
                 onClick={() => {
                   const fileId = detailsFile.id;
                   setDetailsFileId(null);

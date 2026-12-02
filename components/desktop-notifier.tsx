@@ -1,14 +1,16 @@
 "use client";
 
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { NotificationService } from "@/api";
 import { isSignedIn } from "@/api/auth-session";
 import { runDesktopNotifier } from "@/api/desktop-notifier";
 import { useDescribeError } from "@/hooks/use-describe-error";
 import { useDesktopNotificationState } from "@/hooks/use-desktop-notification-state";
+import { useFollowLink } from "@/hooks/use-follow-link";
 import { useKeyedMountEffect } from "@/hooks/use-keyed-mount-effect";
 import { useLatest } from "@/hooks/use-latest";
-import { usePathname, useRouter } from "@/i18n/routing";
+import { useSupportAlias } from "@/hooks/use-support-alias";
+import { usePathname } from "@/i18n/routing";
 import { notificationText } from "@/lib/notification-types";
 import { notificationPath } from "@/lib/notifications";
 
@@ -26,28 +28,28 @@ const MAX_SEPARATE = 3;
 export function DesktopNotifier() {
   const state = useDesktopNotificationState();
   const pathname = usePathname();
-  const locale = useLocale();
   const t = useTranslations("Notifications");
-  const router = useRouter();
+  const followLink = useFollowLink();
+  const describeAlias = useSupportAlias();
   const { describeFailureReason } = useDescribeError();
-  const latest = useLatest({ t, router, locale, describeFailureReason });
+  const latest = useLatest({ t, followLink, describeAlias, describeFailureReason });
 
   // Navigation re-renders this: signing in lands on the dashboard, signing out on the login page.
   const signedIn = !/^\/login\/?$/.test(pathname) && isSignedIn();
 
   useKeyedMountEffect(state === "on" && signedIn ? "on" : null, () =>
     runDesktopNotifier((items) => {
-      const { t, describeFailureReason } = latest.current;
+      const { t, describeAlias, describeFailureReason } = latest.current;
       if (items.length > MAX_SEPARATE) {
         show(t("desktop.summary", { count: items.length }), `glossaryai-summary-${items[items.length - 1].id}`);
         return;
       }
       for (const item of items) {
-        const { message, reason } = notificationText(item, t, describeFailureReason);
+        const { message, reason } = notificationText(item, t, describeFailureReason, describeAlias);
         show([message, reason].filter(Boolean).join("\n"), `glossaryai-${item.id}`, () => {
           void NotificationService.markRead(item.id).catch(() => undefined);
           const path = notificationPath(item);
-          if (path) followLink(path, latest.current);
+          if (path) latest.current.followLink(path);
         });
       }
     }),
@@ -68,22 +70,4 @@ function show(body: string, tag: string, onOpen?: () => void) {
   } catch (error) {
     console.warn("Could not show a desktop notification", error);
   }
-}
-
-/**
- * Open `path` through a click on a real link, as the bell does, rather than straight through the router: a page
- * that guards against leaving catches link clicks, cancels them and asks first. An uncaught click navigates in-app.
- */
-function followLink(path: string, { router, locale }: { router: ReturnType<typeof useRouter>; locale: string }) {
-  const link = document.createElement("a");
-  link.href = `${process.env.NEXT_PUBLIC_BASE_PATH}/${locale}${path}`;
-  link.hidden = true;
-  link.addEventListener("click", (event) => {
-    if (event.defaultPrevented) return;
-    event.preventDefault();
-    router.push(path);
-  });
-  document.body.append(link);
-  link.click();
-  link.remove();
 }

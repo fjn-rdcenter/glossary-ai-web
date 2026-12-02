@@ -3,6 +3,7 @@
 import { Check, Copy } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
+import { ErrorReport } from "@/components/support/error-report";
 import type { UiError } from "@/lib/error-message";
 
 const SHORT_REFERENCE_LENGTH = 8;
@@ -62,13 +63,14 @@ export function ErrorReference({ requestId }: { requestId: string }) {
   );
 }
 
-/** The content of an error message: action context, reason, and the reference when there is one. */
+/** The content of an error message: action context, reason, and when there is a reference, that and a way to report it. */
 export function ErrorDetails({ error }: { error: UiError }) {
   return (
     <>
       <span className="block">{error.title}</span>
       {error.reason ? <span className="block font-normal">{error.reason}</span> : null}
       {error.requestId ? <ErrorReference requestId={error.requestId} /> : null}
+      <ErrorReport error={error} />
     </>
   );
 }

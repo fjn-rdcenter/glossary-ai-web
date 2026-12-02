@@ -100,6 +100,31 @@ export const API_CONFIG = {
       READ: (id: string) => `/api/v2/notifications/${id}/read`,
     },
 
+    // Support posts
+    SUPPORT: {
+      ME: "/api/v2/support/me",
+      OPERATORS: "/api/v2/support/operators",
+      POSTS: "/api/v2/support/posts",
+      POST: (id: string) => `/api/v2/support/posts/${id}`,
+      MAKE_PRIVATE: (id: string) => `/api/v2/support/posts/${id}/make-private`,
+      UPVOTE: (id: string) => `/api/v2/support/posts/${id}/upvote`,
+      MUTE: (id: string) => `/api/v2/support/posts/${id}/mute`,
+      ALIAS: (id: string) => `/api/v2/support/posts/${id}/alias`,
+      REPLIES: (id: string) => `/api/v2/support/posts/${id}/replies`,
+      REPLY: (id: string, replyId: string) => `/api/v2/support/posts/${id}/replies/${replyId}`,
+      CLAIM: (id: string) => `/api/v2/support/posts/${id}/claim`,
+      RESOLVE: (id: string) => `/api/v2/support/posts/${id}/resolve`,
+      NOT_PLANNED: (id: string) => `/api/v2/support/posts/${id}/not-planned`,
+      REOPEN: (id: string) => `/api/v2/support/posts/${id}/reopen`,
+      CATEGORY: (id: string) => `/api/v2/support/posts/${id}/category`,
+      FILE_ACCESS: (id: string) => `/api/v2/support/posts/${id}/file-access`,
+      FILE: (id: string, kind: "source" | "translation") => `/api/v2/support/posts/${id}/files/${kind}`,
+      GLOSSARY_TERMS: (id: string, glossaryId: string) => `/api/v2/support/posts/${id}/glossaries/${glossaryId}/terms`,
+      POST_OF_JOB: (jobId: string) => `/api/v2/support/jobs/${jobId}/post`,
+      IMAGES: "/api/v2/support/images",
+      IMAGE: (id: string) => `/api/v2/support/images/${id}`,
+    },
+
     // Release Notes
     RELEASE_NOTES: {
       BASE: "/api/v2/release-notes",

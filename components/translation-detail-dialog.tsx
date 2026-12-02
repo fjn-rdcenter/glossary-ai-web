@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/dialog";
 import {Skeleton} from "@/components/ui/skeleton";
 import {Switch} from "@/components/ui/switch";
+import {ReportButton} from "@/components/support/report-button";
+import {isReportableJob} from "@/lib/support-report";
 import {getTranslatedFileName} from "@/lib/translation-file-name";
 import type {TranslationHistoryResponse} from "@/lib/types";
 import {LanguageDisplay, type DisplayLocale} from "./language-display";
@@ -339,6 +341,17 @@ export function TranslationDetailDialog({
             ) : null}
 
             <div className="flex flex-wrap justify-end gap-2 border-t border-[#e7e2eb] bg-[#fbfafc] px-6 py-4">
+              {isReportableJob(job.status) ? (
+                <ReportButton
+                  className={"inline-flex h-10 items-center justify-center gap-2 rounded-[6px] px-4 text-[12px] font-bold transition-colors disabled:cursor-wait disabled:opacity-55 " + (
+                    job.status === "failed"
+                      ? "bg-[#21175c] text-white hover:bg-[#f06317]"
+                      : "border border-[#d7d0e0] bg-white text-[#4e4858] hover:border-[#f06317] hover:text-[#d5530d] sm:mr-auto"
+                  )}
+                  onNavigate={() => onOpenChange(false)}
+                  report={{jobId: job.id}}
+                />
+              ) : null}
               {job.status === "completed" ? (
                 <button
                   className="inline-flex h-10 items-center justify-center gap-2 rounded-[6px] bg-[#21175c] px-4 text-[12px] font-bold text-white transition-colors hover:bg-[#f06317] disabled:cursor-wait disabled:opacity-55"

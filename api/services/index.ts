@@ -10,3 +10,4 @@ export * from "./document.service";
 export * from "./release-notes.service";
 export * from "./notification.service";
 export * from "./user.service";
+export * from "./support.service";

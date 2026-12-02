@@ -102,9 +102,15 @@ export function translationPath(item: NotificationResponse): string | null {
   return item.subjectId ? `/dashboard/history?job=${encodeURIComponent(item.subjectId)}` : null;
 }
 
-/** Where a notification leads: its glossary or its translation job; `null` when there is nothing to open. */
+/** The support post a notification is about, while the user can still see it. */
+export function postPath(item: NotificationResponse): string | null {
+  if (item.subjectType !== "support_post" || !item.subjectId || item.params.postVisible === false) return null;
+  return `/dashboard/support/${encodeURIComponent(item.subjectId)}`;
+}
+
+/** Where a notification leads: its glossary, translation job or post; `null` when there is nothing to open. */
 export function notificationPath(item: NotificationResponse): string | null {
-  return glossaryPath(item) ?? translationPath(item);
+  return glossaryPath(item) ?? translationPath(item) ?? postPath(item);
 }
 
 /**

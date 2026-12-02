@@ -19,10 +19,12 @@ import {Suspense, useCallback, useEffect, useMemo, useRef, useState} from "react
 import {TranslationService} from "@/api";
 import {FileTypeTile} from "@/components/file-type-tile";
 import {LanguageDisplay} from "@/components/language-display";
+import {ReportButton} from "@/components/support/report-button";
 import {TranslationDetailDialog} from "@/components/translation-detail-dialog";
 import {Popover, PopoverContent, PopoverTrigger} from "@/components/ui/popover";
 import {Select, SelectContent, SelectItem, SelectTrigger} from "@/components/ui/select";
 import {Skeleton} from "@/components/ui/skeleton";
+import {isReportableJob} from "@/lib/support-report";
 import {getTranslatedFileName} from "@/lib/translation-file-name";
 import type {StatusEnum, TranslationHistoryResponse} from "@/lib/types";
 import {DashboardFooter, DashboardHeader} from "../dashboard-shell";
@@ -841,12 +843,12 @@ export function HistoryView() {
               <table className="w-full min-w-[1240px] table-fixed border-collapse">
                 <thead className="bg-[#f7f5f9]">
                   <tr className="h-12 whitespace-nowrap bg-[#f7f5f9] text-[11px] font-bold uppercase text-[#6d6674]">
-                    <th className="w-[23%] px-8 text-left">{copy.document}</th>
+                    <th className="w-[20%] px-8 text-left">{copy.document}</th>
                     <th className="w-[10%] px-2 text-center">{copy.status}</th>
                     <th className="w-[11%] px-2 text-center">{copy.sourceLanguage}</th>
                     <th className="w-[11%] px-2 text-center">{copy.targetLanguage}</th>
                     <th className="w-[10%] px-2 text-center">{copy.date}</th>
-                    <th className="w-[35%] px-0 text-center">{copy.actions}</th>
+                    <th className="w-[38%] px-0 text-center">{copy.actions}</th>
                   </tr>
                 </thead>
                 <tbody
@@ -871,9 +873,10 @@ export function HistoryView() {
                         <td className="px-4 py-4"><Skeleton className="mx-auto h-4 w-24" /></td>
                         <td className="px-4 py-4"><Skeleton className="mx-auto h-3 w-28" /></td>
                         <td className="px-0 py-4">
-                          <div className="mx-auto grid w-[424px] grid-cols-[124px_124px_36px_36px_72px] gap-2">
+                          <div className="mx-auto grid w-[468px] grid-cols-[124px_124px_36px_36px_36px_72px] gap-2">
                             <Skeleton className="h-9 w-[124px] rounded-[6px]" />
                             <Skeleton className="h-9 w-[124px] rounded-[6px]" />
+                            <Skeleton className="size-9 rounded-[6px]" />
                             <Skeleton className="size-9 rounded-[6px]" />
                             <Skeleton className="size-9 rounded-[6px]" />
                             <Skeleton className="h-9 w-[72px] rounded-[6px]" />
@@ -948,7 +951,7 @@ export function HistoryView() {
                             {formatDateTime(job.startedAt, locale, copy.unknown)}
                           </td>
                           <td className="px-0 py-4">
-                            <div className="mx-auto grid w-[424px] grid-cols-[124px_124px_36px_36px_72px] items-center gap-2" onClick={(event) => event.stopPropagation()}>
+                            <div className="mx-auto grid w-[468px] grid-cols-[124px_124px_36px_36px_36px_72px] items-center gap-2" onClick={(event) => event.stopPropagation()}>
                               <button
                                 className="inline-flex h-9 w-[124px] items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-[#d7d0e0] bg-white px-2 text-[12px] font-bold text-[#21175c] transition-colors hover:border-[#6750a4] hover:bg-[#f8f5ff] disabled:cursor-wait disabled:opacity-55"
                                 data-history-tour={isTourItem ? "source-file" : undefined}
@@ -1000,6 +1003,15 @@ export function HistoryView() {
                                >
                                 <Eye aria-hidden="true" className="size-[17px]" />
                               </button>
+                              {isReportableJob(job.status) ? (
+                                <ReportButton
+                                  className="flex size-9 shrink-0 items-center justify-center rounded-[6px] border border-[#d7d0e0] bg-white text-[#21175c] transition-colors hover:border-[#f06317] hover:text-[#f06317] disabled:cursor-wait disabled:opacity-55"
+                                  iconClassName="size-[17px]"
+                                  iconOnly
+                                  report={{jobId: job.id}}
+                                  subject={documentName}
+                                />
+                              ) : <span />}
                               <button
                                 data-history-tour={isTourItem ? "cancel" : undefined}
                                 className="inline-flex h-9 w-[72px] items-center justify-center gap-1.5 rounded-[6px] border border-[#f4aaa2] bg-white px-2 text-[11px] font-bold text-[#b42318] transition-colors hover:bg-[#fff1ef] disabled:cursor-not-allowed disabled:border-[#ddd7e7] disabled:bg-[#f5f3f7] disabled:text-[#aaa4af]"

@@ -2,6 +2,7 @@
 
 import { useCallback, useReducer, useRef } from "react";
 import { GlossaryService, NotificationService } from "@/api";
+import { isApiError } from "@/lib/api-error";
 import { initialNotificationState, invitationTarget, notificationReducer } from "@/lib/notifications";
 import type { NotificationResponse } from "@/lib/types";
 import { useEventStream } from "./use-event-stream";
@@ -153,7 +154,9 @@ export function useNotificationCenter() {
         await NotificationService.markRead(id);
         void fetchCount(); // keeps the polled count in step with what was just shown
       } catch (error) {
-        console.error("Failed to mark a notification as read", error);
+        // A new reply on the same post replaces the notification.
+        const isReplaced = isApiError(error) && error.code === "NOTIFICATION_NOT_FOUND";
+        if (!isReplaced) console.error("Failed to mark a notification as read", error);
         resync();
       }
     },

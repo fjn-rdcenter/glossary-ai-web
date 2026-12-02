@@ -1,13 +1,15 @@
 "use client";
 
-import { CircleCheck, CircleX, FileCheck2, FileX2, KeyRound, LoaderCircle, Share2, type LucideIcon } from "lucide-react";
+import { CircleCheck, CircleX, FileCheck2, FileX2, KeyRound, LoaderCircle, MessageSquarePlus, MessageSquareReply, RotateCcw, Share2, UserCheck, type LucideIcon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { ErrorDetails } from "@/components/error-details";
+import { ReportButton } from "@/components/support/report-button";
 import { useDescribeError } from "@/hooks/use-describe-error";
 import type { useNotificationCenter } from "@/hooks/use-notification-center";
+import { useSupportAlias } from "@/hooks/use-support-alias";
 import type { UiError } from "@/lib/error-message";
-import { glossaryPath, formatRelativeTime, invitationTarget, notificationPath, stringParam } from "@/lib/notifications";
+import { glossaryPath, formatRelativeTime, invitationTarget, notificationPath, postPath, stringParam } from "@/lib/notifications";
 import { isKnownNotificationType, notificationText, type NotificationType } from "@/lib/notification-types";
 import type { NotificationResponse } from "@/lib/types";
 import { Link } from "@/i18n/routing";
@@ -21,6 +23,12 @@ const TYPE_ICONS: Record<NotificationType, LucideIcon> = {
   GLOSSARY_PERMISSION_CHANGED: KeyRound,
   TRANSLATION_COMPLETED: FileCheck2,
   TRANSLATION_FAILED: FileX2,
+  SUPPORT_POST_CREATED: MessageSquarePlus,
+  SUPPORT_REPLY_ADDED: MessageSquareReply,
+  SUPPORT_POST_CLAIMED: UserCheck,
+  SUPPORT_POST_RESOLVED: CircleCheck,
+  SUPPORT_POST_NOT_PLANNED: CircleX,
+  SUPPORT_POST_REOPENED: RotateCcw,
 };
 
 const BUTTON_FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#21175c]";
@@ -37,20 +45,21 @@ function NotificationItem({
   const t = useTranslations("Notifications");
   const locale = useLocale();
   const { describeError, describeFailureReason } = useDescribeError();
+  const describeAlias = useSupportAlias();
   const [busy, setBusy] = useState<"accept" | "decline" | null>(null);
   const [error, setError] = useState<UiError | null>(null);
 
   const known = isKnownNotificationType(item.type);
   const Icon = known ? TYPE_ICONS[item.type as NotificationType] : Share2;
-  const { message, reason: failureReason } = notificationText(item, t, describeFailureReason);
+  const { message, reason: failureReason } = notificationText(item, t, describeFailureReason, describeAlias);
 
   const level = stringParam(item, "permission") ?? "";
   const showLevel = (item.type === "GLOSSARY_SHARED" || item.type === "GLOSSARY_PERMISSION_CHANGED") && t.has(`level.${level}`);
   const stateKey = item.type === "GLOSSARY_SHARED" && item.actionState && item.actionState !== "pending" ? item.actionState : null;
   const isUnread = item.readAt === null;
   const canAnswer = invitationTarget(item) !== null;
-  const glossaryHref = glossaryPath(item);
   const path = notificationPath(item);
+  const openLabel = glossaryPath(item) ? t("openGlossary") : postPath(item) ? t("openPost") : t("openTranslation");
 
   const answer = async (accept: boolean) => {
     setBusy(accept ? "accept" : "decline");
@@ -100,7 +109,7 @@ function NotificationItem({
                 if (isUnread) void center.markRead(item.id);
                 onNavigate();
               }}
-              title={glossaryHref ? t("openGlossary") : t("openTranslation")}
+              title={openLabel}
             >
               {body}
             </Link>
@@ -139,6 +148,18 @@ function NotificationItem({
               {t("decline")}
             </button>
           </div>
+        ) : null}
+
+        {item.type === "TRANSLATION_FAILED" && item.subjectId ? (
+          <ReportButton
+            className={`mt-2 inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[#cfc9d8] bg-white px-3 text-[12px] font-bold text-[#21175c] transition-colors hover:border-[#f06317] hover:text-[#f06317] disabled:cursor-wait disabled:opacity-50 ${BUTTON_FOCUS}`}
+            iconClassName="size-3.5"
+            onNavigate={() => {
+              if (isUnread) void center.markRead(item.id);
+              onNavigate();
+            }}
+            report={{ jobId: item.subjectId }}
+          />
         ) : null}
 
         {error ? (

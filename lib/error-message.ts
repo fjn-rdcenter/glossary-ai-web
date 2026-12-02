@@ -11,6 +11,8 @@ export interface UiError {
   /** The action context, or the reason itself when no context was given. */
   title: string;
   reason?: string;
+  /** The error code, when the message is about an API failure or a failed job. */
+  code?: string;
   /** Set only for 5xx, network and unknown failures. */
   requestId?: string;
 }
@@ -76,5 +78,5 @@ export function describeError(t: ErrorTranslator, error: unknown, title?: string
     code === "VALIDATION_FAILED" ? validationReason(t, apiError) : t(code, messageValues(apiError.params));
   const requestId = shouldShowReference(apiError) ? apiError.requestId ?? undefined : undefined;
 
-  return title ? { title, reason, requestId } : { title: reason, requestId };
+  return title ? { title, reason, code: apiError.code, requestId } : { title: reason, code: apiError.code, requestId };
 }

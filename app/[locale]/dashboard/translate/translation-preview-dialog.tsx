@@ -47,6 +47,7 @@ import { getTranslatedFileName } from "@/lib/translation-file-name";
 import type { TranslationTableResponse } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {ErrorDetails} from "@/components/error-details";
+import {ReportButton} from "@/components/support/report-button";
 import {useDescribeError} from "@/hooks/use-describe-error";
 import type {UiError} from "@/lib/error-message";
 
@@ -953,7 +954,7 @@ export function TranslationPreviewDialog({
           )}
           showCloseButton={false}
         >
-          <DialogHeader className="w-[calc(100%+1rem)] border-b border-border/60 bg-card px-6 py-[18px] pr-16">
+          <DialogHeader className="w-[calc(100%+1rem)] border-b border-border/60 bg-card px-6 py-[18px] pr-44 max-sm:pr-40">
             <DialogTitle className="truncate text-[18px] font-bold tracking-[-0.01em] text-primary">
               {copy.preview}: {fileName}
             </DialogTitle>
@@ -961,6 +962,13 @@ export function TranslationPreviewDialog({
           </DialogHeader>
           {!isSaving ? (
             <>
+              {translationId ? (
+                <ReportButton
+                  className="absolute top-[14px] right-28 inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 text-[12px] font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-55"
+                  onNavigate={() => onOpenChange(false)}
+                  report={{jobId: translationId}}
+                />
+              ) : null}
               <Button
                 aria-label={isFullscreen ? "Exit full screen" : "Full screen"}
                 className="absolute top-[14px] right-16 grid size-9 place-items-center rounded-lg text-muted-foreground shadow-none transition-colors hover:bg-accent hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"

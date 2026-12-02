@@ -52,6 +52,8 @@ import {TranslationDetailDialog, type TranslationDetailJob} from "@/components/t
 import {Link, useRouter} from "@/i18n/routing";
 import {usePendingUploadStore} from "@/lib/pending-upload-store";
 import {USERNAME_STORAGE_KEY, USER_INFO_STORAGE_KEY} from "@/lib/storage-keys";
+import {SUPPORT_EMAIL, SUPPORT_EXTENSION} from "@/lib/support-contact";
+import {SUPPORT_PATH} from "@/lib/support-report";
 import type {GlossaryResponse, StatusEnum, TranslationHistoryResponse, UserResponse} from "@/lib/types";
 import {getGlossaryLanguageFlag, glossaryCopy} from "./glossaries/glossary-copy";
 import {DashboardGuidedTour} from "./dashboard-guided-tour";
@@ -92,11 +94,11 @@ const GlossaryShareDialog = dynamic<DashboardGlossaryShareDialogProps>(
   () => import("./glossaries/glossary-shared").then((module) => module.GlossaryShareDialog),
   {ssr: false},
 );
-type NavKey = "home" | "glossaries" | "history" | "guidance";
+type NavKey = "home" | "glossaries" | "history" | "guidance" | "support";
 type StatKey = "translations" | "glossaries" | "documents" | "processing";
 type DashboardStats = Record<StatKey, number | null>;
 type DashboardCopy = {
-  nav: Record<NavKey, string>;
+  nav: Record<Exclude<NavKey, "support">, string>;
   heroTitle: string;
   heroDescription: string;
   stats: Record<StatKey, string>;
@@ -167,8 +169,8 @@ const dashboardCopy: Record<AppLocale, DashboardCopy> = {
     emailLabel: "Email:",
     address:
       "Waseco Building, Block B, 3F, Room 302, 10 Pho Quang Street, Tan Son Hoa Ward, Ho Chi Minh City",
-    internalExt: "5903",
-    email: "aiic-support@fujinet.net",
+    internalExt: SUPPORT_EXTENSION,
+    email: SUPPORT_EMAIL,
     mainPageLinks: ["FUJINET SYSTEMS", "FUJINET AI INNOVATION CENTER", "AI SERVICE SOLUTIONS"],
     copyright: "© FUJINET SYSTEMS JOINT STOCK COMPANY (FUJINET SYSTEMS JSC)",
     rights: "All rights reserved.",
@@ -225,8 +227,8 @@ const dashboardCopy: Record<AppLocale, DashboardCopy> = {
     emailLabel: "Email:",
     address:
       "Tòa nhà Waseco, Khối B, Tầng 3, Phòng 302, Số 10 đường Phổ Quang, Phường Tân Sơn Hòa, Thành phố Hồ Chí Minh",
-    internalExt: "5903",
-    email: "aiic-support@fujinet.net",
+    internalExt: SUPPORT_EXTENSION,
+    email: SUPPORT_EMAIL,
     mainPageLinks: ["FUJINET SYSTEMS", "FUJINET AI INNOVATION CENTER", "AI SERVICE SOLUTIONS"],
     copyright: "© FUJINET SYSTEMS JOINT STOCK COMPANY (FUJINET SYSTEMS JSC)",
     rights: "Đã đăng ký bản quyền.",
@@ -283,8 +285,8 @@ const dashboardCopy: Record<AppLocale, DashboardCopy> = {
     emailLabel: "メール:",
     address:
       "Wasecoビル B棟 3階 302号室、10 Pho Quang Street、Tan Son Hoa Ward、Ho Chi Minh City",
-    internalExt: "5903",
-    email: "aiic-support@fujinet.net",
+    internalExt: SUPPORT_EXTENSION,
+    email: SUPPORT_EMAIL,
     mainPageLinks: ["FUJINET SYSTEMS", "FUJINET AI INNOVATION CENTER", "AI SERVICE SOLUTIONS"],
     copyright: "© FUJINET SYSTEMS JOINT STOCK COMPANY (FUJINET SYSTEMS JSC)",
     rights: "無断転載を禁じます。",
@@ -332,6 +334,7 @@ const navItems: Array<{key: NavKey; href: string}> = [
   {key: "glossaries", href: "/dashboard/glossaries"},
   {key: "history", href: "/dashboard/history"},
   {key: "guidance", href: "/user-guidance"},
+  {key: "support", href: SUPPORT_PATH},
 ];
 
 const statItems: Array<{key: StatKey; icon: LucideIcon; href: string; labelColor: string}> = [
@@ -451,6 +454,7 @@ export function DashboardHeader({
   const locale = useLocale();
   const currentLocale = isAppLocale(locale) ? locale : "en";
   const copy = dashboardCopy[currentLocale];
+  const tSupport = useTranslations("SupportList");
   const newTranslationContent = (
     <span className="relative z-10 flex items-center gap-2">
       <Plus aria-hidden="true" className="size-4" strokeWidth={2.4} />
@@ -469,14 +473,14 @@ export function DashboardHeader({
           src={publicAssetPath("/glossaryai-logo.svg")}
           width={500}
         />
-        <span className="dashboard-brand-wordmark hidden text-[24px] leading-none text-[#24314d] md:inline">
+        <span className="dashboard-brand-wordmark hidden text-[24px] leading-none text-[#24314d] md:inline lg:hidden min-[1120px]:inline">
           Glossary<span className="text-[#f06317]">AI</span>
         </span>
       </Link>
 
       <nav
         aria-label="Main navigation"
-        className="ml-10 mr-auto hidden h-full items-center gap-8 text-[15px] font-medium text-[#21175c] lg:flex xl:ml-14 xl:gap-11"
+        className="ml-6 mr-auto hidden h-full items-center gap-5 whitespace-nowrap text-[14px] font-medium text-[#21175c] lg:flex xl:ml-10 xl:gap-8 xl:text-[15px] min-[1440px]:ml-14 min-[1440px]:gap-11"
       >
         {navItems.map((item) => {
           const isActive = item.key === activeNav;
@@ -490,7 +494,7 @@ export function DashboardHeader({
               href={item.href}
               key={item.key}
             >
-              <span>{copy.nav[item.key]}</span>
+              <span>{item.key === "support" ? tSupport("title") : copy.nav[item.key]}</span>
             </Link>
           );
         })}
