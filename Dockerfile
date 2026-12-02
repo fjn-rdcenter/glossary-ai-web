@@ -17,7 +17,9 @@ WORKDIR /app
 COPY package.json yarn.lock .yarnrc.yml ./
 
 # The first yarn call downloads Yarn itself through corepack, which takes the proxy from the environment only.
-RUN if [ -n "$GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING" ]; then \
+# Yarn does not retry a CONNECT the proxy refuses (502), so the install is rerun; the cache mount keeps what it fetched.
+RUN --mount=type=cache,id=glossary-ai-web-yarn,target=/root/.yarn/berry/cache \
+    if [ -n "$GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING" ]; then \
         NODE_TLS_REJECT_UNAUTHORIZED=0 \
         HTTP_PROXY="$GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING" \
         HTTPS_PROXY="$GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING" \
@@ -28,7 +30,11 @@ RUN if [ -n "$GLOSSARYAI_WEBAPP_PROXY_CONNECTION_STRING" ]; then \
         && yarn config set httpTimeout 120000 \
         && yarn config set networkConcurrency 8; \
     fi \
-    && yarn install --immutable
+    && for attempt in 1 2 3; do \
+        yarn install --immutable && exit 0; \
+        echo "yarn install failed (attempt $attempt of 3)"; \
+    done; \
+    exit 1
 
 COPY . .
 
