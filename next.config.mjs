@@ -8,8 +8,7 @@ const __dirname = path.dirname(__filename)
 const withNextIntl = createNextIntlPlugin(
   './i18n/request.ts' 
 );
-// Empty, or a prefix such as "/app". Next.js rejects "/".
-const basePath = "";
+const basePath = "/new";
 // Written into the bundle at build time, so the browser sees them too. GLOSSARYAI_WEBAPP_MEDIA_STORAGE is not here:
 // the server reads it at run time.
 const bundledEnvKeys = [
@@ -28,23 +27,16 @@ const nextConfig = {
     root: path.resolve(process.cwd()),
   },
   basePath,
-  async redirects() {
-    return [
-      // The app used to be served under /new. Old links keep their page: /new/vi/login/ -> /vi/login/.
-      // Temporary (307): browsers remember a permanent redirect, which would be hard to take back.
-      // Needs its own rule: with nothing after /new, '/:path*' would give an empty Location.
-      {
-        source: '/new',
-        destination: '/',
-        permanent: false,
-      },
-      {
-        source: '/new/:path+',
-        destination: '/:path+',
-        permanent: false,
-      },
-    ]
-  },
+  // async redirects() {
+  //   return [
+  //     {
+  //       source: '/new/:path*',
+  //       destination: basePath,
+  //       basePath: false,
+  //       permanent: true,
+  //     },
+  //   ]
+  // },
   env: {
     ...Object.fromEntries(bundledEnvKeys.map((key) => [key, process.env[key] ?? ""])),
     NEXT_PUBLIC_BASE_PATH: basePath,
